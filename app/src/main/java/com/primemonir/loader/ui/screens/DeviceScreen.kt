@@ -624,7 +624,6 @@ private fun HighlightTargetTile(kicker: String, value: String, accent: Color, mo
     }
 }
 
-@Composable
 private fun capShortLabel(state: CapabilityCheckState): String = when (state) {
     CapabilityCheckState.SUPPORTED -> "OK"
     CapabilityCheckState.PARTIALLY_SUPPORTED -> "PART"
@@ -634,6 +633,7 @@ private fun capShortLabel(state: CapabilityCheckState): String = when (state) {
     CapabilityCheckState.NOT_TESTED -> "N/T"
 }
 
+@Composable
 private fun TopologyTag(text: String, modifier: Modifier = Modifier) {
     val palette = LocalPrimePalette.current
     Box(

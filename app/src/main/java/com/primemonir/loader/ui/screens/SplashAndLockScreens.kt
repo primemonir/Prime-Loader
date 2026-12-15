@@ -223,7 +223,7 @@ fun AnimatedSplashEntry(
             // Step 8: Lightweight progress indicator ONLY when actual loading is still happening
             Spacer(modifier = Modifier.height(22.dp))
             Box(modifier = Modifier.height(18.dp), contentAlignment = Alignment.Center) {
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = isStillLoading,
                     enter = fadeIn(tween(150)),
                     exit = fadeOut(tween(120))

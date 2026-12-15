@@ -896,17 +896,6 @@ fun ModulesScreen(
 @Composable
 private fun GuardMiniStat(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
     val palette = LocalPrimePalette.current
-    val context = LocalContext.current
-    val modZipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            var name = "root_module.zip"
-            context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0 && c.moveToFirst()) name = c.getString(idx) ?: name
-            }
-            onInstallModuleZip(uri, name)
-        }
-    }
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
@@ -934,17 +923,6 @@ private fun PrimeEngineModuleCard(
     extraContent: (@Composable () -> Unit)? = null
 ) {
     val palette = LocalPrimePalette.current
-    val context = LocalContext.current
-    val modZipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            var name = "root_module.zip"
-            context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0 && c.moveToFirst()) name = c.getString(idx) ?: name
-            }
-            onInstallModuleZip(uri, name)
-        }
-    }
     PrimeCard(borderColor = if (checked) tint.copy(alpha = 0.42f) else palette.border) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
