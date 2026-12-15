@@ -222,8 +222,8 @@ jobs:
         with:
           name: Prime Loader ${{ github.ref_name }}
           body_path: RELEASE_NOTES.md
-          draft: true
-          make_latest: false
+          draft: false
+          make_latest: true
           files: |
             release-output/PrimeLoader-v*-universal.apk
             release-output/PrimeLoader-v*-universal.apk.sha256
