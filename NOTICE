@@ -1,0 +1,27 @@
+===============================================================================
+Prime Loader — Official Copyright, Attribution & Brand Notice
+===============================================================================
+
+Copyright (C) 2026 PRIME MÔNÎR
+Project           : Prime Loader (Android Kernel Driver & Root Powerhouse Suite)
+License           : GNU General Public License v3.0 (GPL-3.0)
+Official Website  : https://prime-web.netlify.app/
+GitHub Repository : https://github.com/primemonir/Prime-Loader
+Telegram          : https://t.me/Primemonir
+WhatsApp          : @primemonir2.0
+YouTube           : https://www.youtube.com/@pm-tech01
+
+Redistribution & Modification Terms (under GNU GPL v3.0):
+  1. Any redistributed, modified, or forked version MUST remain open-source
+     under the GNU General Public License v3.0.
+  2. Original copyright attribution to PRIME MÔNÎR and this NOTICE file must
+     be preserved intact.
+  3. All source code modifications must be clearly marked with author & date.
+  4. Unofficial or re-signed forks must NOT impersonate official Prime Loader
+     releases or reuse PRIME MÔNÎR signing keys.
+
+Third-Party Open-Source Components:
+  - topjohnwu/libsu (6.0.0)                      — Apache License 2.0
+  - Jetpack Compose / Material 3 / AndroidX      — Apache License 2.0
+  - Jetpack DataStore & AndroidX Biometric       — Apache License 2.0
+  - Kotlin & Kotlinx Coroutines                  — Apache License 2.0

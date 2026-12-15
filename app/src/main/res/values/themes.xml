@@ -1,0 +1,13 @@
+<resources>
+    <style name="Theme.PrimeLoader.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#0B0E14</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_prime_emblem_splash</item>
+        <item name="postSplashScreenTheme">@style/Theme.PrimeLoader</item>
+    </style>
+
+    <style name="Theme.PrimeLoader" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F4F6F9</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

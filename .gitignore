@@ -1,0 +1,30 @@
+# Gradle & Android Build Artifacts
+.gradle/
+build/
+app/build/
+release-output/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# IDE & OS Files
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Signing Keys & Secrets (NEVER commit!)
+*.jks
+*.keystore
+*.p12
+*.pem
+keystore_base64.txt
+prime-release.jks
+
+# Temp Archives & Logs
+*.zip
+*.log
