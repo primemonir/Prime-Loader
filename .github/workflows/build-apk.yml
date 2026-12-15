@@ -171,7 +171,7 @@ jobs:
 
           "$APKSIGNER" verify --print-certs "release-output/${APK_NAME}" > release-output/apksigner-verify.txt
           cat release-output/apksigner-verify.txt
-          CERT_SHA=$(grep -i "Signer #1 certificate SHA-256 digest:" release-output/apksigner-verify.txt | head -n1 | sed -E 's/.*digest:\s*//' | tr -d ':\r\n ' | tr '[:lower:]' '[:upper:]')
+          CERT_SHA=$(grep -i "certificate SHA-256 digest:" release-output/apksigner-verify.txt | head -n1 | sed -E 's/.*digest:\s*//' | tr -d ':\r\n ' | tr '[:lower:]' '[:upper:]')
           EXPECTED_SHA="38F63974FD13DA21F371EF32E38B3A20C10F822B13235F1E729AE57C20B6BFC3"
           if [ "$CERT_SHA" != "$EXPECTED_SHA" ]; then
             echo "::error::Signing certificate continuity FAILED! Expected $EXPECTED_SHA, got $CERT_SHA."

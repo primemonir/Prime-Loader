@@ -87,7 +87,7 @@ cp "$APK" "$OUT_APK"
 
 "$APKSIGNER" verify --print-certs "$OUT_APK" > release-output/apksigner-verify.txt
 cat release-output/apksigner-verify.txt
-CERT_SHA=$(grep -i "Signer #1 certificate SHA-256 digest:" release-output/apksigner-verify.txt | head -n 1 | sed -E 's/.*digest:[[:space:]]*//' | tr -d ':\r\n ' | tr '[:lower:]' '[:upper:]')
+CERT_SHA=$(grep -i "certificate SHA-256 digest:" release-output/apksigner-verify.txt | head -n 1 | sed -E 's/.*digest:[[:space:]]*//' | tr -d ':\r\n ' | tr '[:lower:]' '[:upper:]')
 if [ "$CERT_SHA" != "$EXPECTED_CERT_SHA" ]; then
   echo "ERROR: Signing certificate mismatch! Expected $EXPECTED_CERT_SHA, got $CERT_SHA" >&2
   exit 1
