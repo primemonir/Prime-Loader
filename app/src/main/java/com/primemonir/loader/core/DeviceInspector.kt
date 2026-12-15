@@ -118,7 +118,7 @@ object DeviceInspector {
             appendLine("if [ -n \"\$GLES\" ]; then GPU=\"\$GLES\"; else GPU=\$(getprop ro.hardware.egl 2>/dev/null); [ \"\$GPU\" = \"meow\" ] && GPU=\$(getprop ro.board.platform 2>/dev/null); fi")
             appendLine("echo \"GPU=\$GPU\"")
             appendLine("echo \"UPSEC=\$(awk '{print int(\$1)}' /proc/uptime 2>/dev/null || echo 0)\"")
-            appendLine("echo \"KCOMP=\$(cat /proc/version 2>/dev/null | sed -n 's/.*(\([^)]*\)).*/\1/p' | head -n1)\"")
+            appendLine("echo \"KCOMP=\$(cat /proc/version 2>/dev/null | sed -n 's/.*(\\([^)]*\\)).*/\\1/p' | head -n1)\"")
             appendLine("CORES_F=''; for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq; do [ -r \"\$c\" ] || continue; F=\$(cat \"\$c\" 2>/dev/null); [ -n \"\$F\" ] && CORES_F=\"\$CORES_F \$((F/1000))\"; done; echo \"PER_CORE=\$CORES_F\"")
             appendLine("THRM=''; for z in /sys/class/thermal/thermal_zone*; do [ -r \"\$z/temp\" ] || continue; TN=\$(cat \"\$z/type\" 2>/dev/null); TV=\$(cat \"\$z/temp\" 2>/dev/null); if [ -n \"\$TV\" ] && [ \"\$TV\" -gt 15000 ] && [ \"\$TV\" -lt 115000 ]; then THRM=\"\$THRM \$TN:\$((TV/1000))C\"; fi; done; echo \"THERMALS=\$(echo \$THRM | cut -d' ' -f1-5)\"")
             appendLine("LSP='Not Installed'; if [ -d /data/adb/lspd ] || ls -d /data/adb/modules/*lsposed* >/dev/null 2>&1; then LSP='LSPosed / JingMatrix Active'; fi; echo \"LSPOSED=\$LSP\"")
