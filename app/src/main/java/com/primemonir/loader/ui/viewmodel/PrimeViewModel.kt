@@ -20,6 +20,12 @@ import com.primemonir.loader.core.DiagnosticItem
 import com.primemonir.loader.core.DriverProfile
 import com.primemonir.loader.core.ExecutionEngineMode
 import com.primemonir.loader.core.ExecutionResult
+import com.primemonir.loader.core.HardwareTelemetry
+import com.primemonir.loader.core.HideSyncAuditReport
+import com.primemonir.loader.core.HideSyncAuditor
+import com.primemonir.loader.core.PanicBreakerAction
+import com.primemonir.loader.core.PanicCircuitBreaker
+import com.primemonir.loader.core.VerifiedProfileCache
 import com.primemonir.loader.core.FontScalePreset
 import com.primemonir.loader.core.IoTunerState
 import com.primemonir.loader.core.KernelEngine
