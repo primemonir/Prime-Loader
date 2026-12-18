@@ -136,7 +136,11 @@ data class PrimeUiState(
     val storageMounts: List<StorageMountInfo> = emptyList(),
     val diagnosticItems: List<DiagnosticItem> = emptyList(),
     val updateStatus: UpdateStatus = UpdateStatus(),
-    val configBackupMsg: String = ""
+    val configBackupMsg: String = "",
+    // v1.0.3 Hide Sync Auditor & Auto-Exit
+    val hideAuditReport: HideSyncAuditReport = HideSyncAuditReport(),
+    val auditingHide: Boolean = false,
+    val autoExitRequested: Boolean = false
 )
 
 class PrimeViewModel(application: Application) : AndroidViewModel(application) {
@@ -155,6 +159,10 @@ class PrimeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _ui = MutableStateFlow(PrimeUiState())
     val ui: StateFlow<PrimeUiState> = _ui.asStateFlow()
+
+    // Separate hot telemetry flow so periodic telemetry updates do not recompose the full screen tree
+    private val _liveTelemetry = MutableStateFlow(RootShellManager.instantLocalSnapshot().telemetry)
+    val liveTelemetry: StateFlow<HardwareTelemetry> = _liveTelemetry.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -247,7 +255,35 @@ class PrimeViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun performEnvironmentProbe(): Boolean {
         val env = RootShellManager.probeEnvironment()
+        _liveTelemetry.value = env.telemetry
         val s = prefs.current()
+
+        // v1.0.3 Panic-Detection Circuit Breaker startup evaluation
+        val panicEval = PanicCircuitBreaker.evaluateOnStartup(
+            pendingLoadActive = s.pendingLoadActive,
+            pendingBootId = s.pendingLoadBootId,
+            pendingProfileId = s.pendingLoadProfileId,
+            pendingPayloadSha = s.pendingLoadPayloadSha,
+            currentBootId = env.bootSessionId
+        )
+        when (panicEval.action) {
+            PanicBreakerAction.QUARANTINE_SUSPECTED_PANIC -> {
+                prefs.quarantineSuspectedPanic(panicEval.quarantinedProfileId, panicEval.quarantinedPayloadSha, panicEval.reason)
+                appendLog(LogLevel.ERR, panicEval.reason)
+            }
+            PanicBreakerAction.CLEAR_STALE_SAME_BOOT -> {
+                prefs.clearPendingKernelLoad()
+            }
+            PanicBreakerAction.NONE -> Unit
+        }
+
+        // v1.0.3 Orphan Sweeper for leftover RAM tmpfs / temp staging directories
+        if (env.isRootGranted) {
+            val swept = engine.sweepOrphanStagingDirs()
+            if (swept > 0) {
+                appendLog(LogLevel.SYS, "Orphan Sweeper cleaned $swept leftover staging dir(s).")
+            }
+        }
         val profiles = engine.buildAvailableProfiles(s)
 
         val preferredId = if (s.autoSelectMatchingProfile && s.lastActiveProfileId == "auto_adaptive") "auto_adaptive"
@@ -507,7 +543,8 @@ class PrimeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun currentCompatibility(): ProfileCompatibility {
         val p = selectedProfile() ?: return ProfileCompatibility(state = CompatibilityState.UNKNOWN, isCompatible = false, matchScore = 0, matchBadge = "UNKNOWN")
-        return engine.evaluateCompatibility(_ui.value.env, p, settings.value.verifiedProfileKey)
+        val cachedKey = VerifiedProfileCache.getForProfile(settings.value.verifiedProfileKeysCache, p.id, settings.value.verifiedProfileKey)
+        return engine.evaluateCompatibility(_ui.value.env, p, cachedKey)
     }
 
     fun requestInitializeCore(forceReload: Boolean = false, overrideMismatch: Boolean = false) {
@@ -544,7 +581,8 @@ class PrimeViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            val compat = engine.evaluateCompatibility(state.env, profile, s.verifiedProfileKey)
+            val cachedKey = VerifiedProfileCache.getForProfile(s.verifiedProfileKeysCache, profile.id, s.verifiedProfileKey)
+            val compat = engine.evaluateCompatibility(state.env, profile, cachedKey)
             if (!compat.isCompatible && !overrideMismatch) {
                 appendLog(LogLevel.WARN, "Kernel mismatch detected for ${profile.name}.")
                 _ui.update {
@@ -557,19 +595,57 @@ class PrimeViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
+            val payloadSha = engine.computeProfilePayloadSha256(state.env, profile)
+            if (PanicCircuitBreaker.isProfileQuarantined(s, profile.id, payloadSha) && !overrideMismatch && !forceReload) {
+                val qReason = s.quarantinedReason.ifBlank { "Suspected kernel panic on previous load." }
+                appendLog(LogLevel.ERR, "Panic Circuit Breaker blocked '${profile.name}': $qReason")
+                _ui.update {
+                    it.copy(
+                        phase = LoaderPhase.ERROR,
+                        lastErrorSummary = "Quarantined (Suspected Panic)",
+                        errorModal = ExecutionResult(
+                            success = false, kernelVerified = false, durationMs = 0L,
+                            tempCleanedVerified = true, exitCode = 125,
+                            executionMethod = "Panic Circuit Breaker",
+                            summary = "Profile Quarantined (Suspected Panic)",
+                            outputLines = listOf(qReason, "Clear quarantine in Settings -> Privacy & Security or switch to a verified profile before retrying.")
+                        )
+                    )
+                }
+                return@launch
+            }
+
             _ui.update { it.copy(phase = LoaderPhase.DEPLOYING) }
-            val (result, freshCheck) = engine.executeProfile(state.env, profile, s) { lvl, msg -> appendLog(lvl, msg) }
+            prefs.markPendingKernelLoad(profile.id, pre.bootSessionId, payloadSha)
+            val (result, freshCheck) = try {
+                engine.executeProfile(state.env, profile, s, forceReload = forceReload) { lvl, msg -> appendLog(lvl, msg) }
+            } finally {
+                prefs.clearPendingKernelLoad()
+            }
 
             if (result.success) {
                 val verKey = if (result.kernelVerified) engine.buildVerificationKeyForActiveProfile(state.env, profile) else ""
                 prefs.recordActiveSession(pre.bootSessionId, profile.id, profile.name, verKey)
-                _ui.update {
-                    it.copy(
-                        phase = LoaderPhase.ACTIVE, lastDurationMs = result.durationMs,
-                        activeSinceMillis = System.currentTimeMillis(),
-                        lastDeepCheck = freshCheck ?: it.lastDeepCheck,
-                        successModal = result
-                    )
+                if (s.loadAndAutoExit) {
+                    appendLog(LogLevel.OK, "Load & Auto-Exit enabled — closing root shell and exiting cleanly.")
+                    RootShellManager.close()
+                    _ui.update {
+                        it.copy(
+                            phase = LoaderPhase.ACTIVE, lastDurationMs = result.durationMs,
+                            activeSinceMillis = System.currentTimeMillis(),
+                            lastDeepCheck = freshCheck ?: it.lastDeepCheck,
+                            autoExitRequested = true
+                        )
+                    }
+                } else {
+                    _ui.update {
+                        it.copy(
+                            phase = LoaderPhase.ACTIVE, lastDurationMs = result.durationMs,
+                            activeSinceMillis = System.currentTimeMillis(),
+                            lastDeepCheck = freshCheck ?: it.lastDeepCheck,
+                            successModal = result
+                        )
+                    }
                 }
             } else {
                 _ui.update { it.copy(phase = LoaderPhase.ERROR, lastErrorSummary = result.summary, errorModal = result) }
@@ -810,7 +886,6 @@ class PrimeViewModel(application: Application) : AndroidViewModel(application) {
     fun setFontScale(scale: FontScalePreset) = viewModelScope.launch { prefs.setFontScale(scale) }
     fun setNavBarStyle(style: NavBarStyle) = viewModelScope.launch { prefs.setNavBarStyle(style) }
     fun setNavAutoHide(enabled: Boolean) = viewModelScope.launch { prefs.setNavAutoHide(enabled) }
-    fun setCompactHeader(enabled: Boolean) = viewModelScope.launch { prefs.setCompactHeader(enabled) }
     fun setTelemetryStrip(enabled: Boolean) = viewModelScope.launch { prefs.setTelemetryStrip(enabled) }
     fun setCompactDensity(enabled: Boolean) = viewModelScope.launch { prefs.setCompactDensity(enabled) }
     fun setLanguage(lang: AppLanguage) = viewModelScope.launch { prefs.setLanguage(lang) }
@@ -837,6 +912,18 @@ class PrimeViewModel(application: Application) : AndroidViewModel(application) {
     fun setAllowUnverifiedModuleReviewOnly(enabled: Boolean) = viewModelScope.launch { prefs.setAllowUnverifiedModuleReviewOnly(enabled) }
     fun setAutoClearLogsOnDeploy(enabled: Boolean) = viewModelScope.launch { prefs.setAutoClearLogsOnDeploy(enabled) }
     fun setHideRecentsSecure(enabled: Boolean) = viewModelScope.launch { prefs.setHideRecentsSecure(enabled) }
+    fun setCloakRecents(enabled: Boolean) = viewModelScope.launch { prefs.setCloakRecents(enabled) }
+    fun setLoadAndAutoExit(enabled: Boolean) = viewModelScope.launch { prefs.setLoadAndAutoExit(enabled) }
+    fun clearPanicQuarantine() = viewModelScope.launch {
+        prefs.clearPanicQuarantine()
+        appendLog(LogLevel.OK, "Panic Circuit Breaker quarantine cleared manually.")
+    }
+    fun runHideSyncAudit() = viewModelScope.launch {
+        _ui.update { it.copy(auditingHide = true) }
+        val report = HideSyncAuditor.runReadOnlyAudit(_ui.value.env, settings.value)
+        appendLog(LogLevel.OK, "Hide Sync Audit finished (${report.durationMs}ms): ${report.score}/100 (${report.gradeLabel}).")
+        _ui.update { it.copy(auditingHide = false, hideAuditReport = report) }
+    }
     fun setAppLock(enabled: Boolean) = viewModelScope.launch { prefs.setAppLock(enabled) }
     fun setStealthDisguise(enabled: Boolean) = viewModelScope.launch {
         if (StealthManager.applyLauncherDisguise(getApplication(), enabled)) {

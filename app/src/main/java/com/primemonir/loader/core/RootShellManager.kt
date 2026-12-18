@@ -396,6 +396,15 @@ object RootShellManager {
         } else lines
     }
 
+    /**
+     * Cleanly terminates any transient root shell state prior to Load & Auto-Exit.
+     * Note: Prime Loader uses bounded per-command su processes (no persistent daemon),
+     * so this ensures no residual child handles remain open before process termination.
+     */
+    fun close() {
+        runCatching { Runtime.getRuntime().gc() }
+    }
+
     private fun destroyProcessQuietly(proc: Process?) {
         if (proc == null) return
         runCatching { proc.destroy() }

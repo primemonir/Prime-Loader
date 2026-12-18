@@ -198,7 +198,7 @@ jobs:
 
   # JOB 3: Publish Draft GitHub Release (Write Permission ONLY on Verified Tags after Jobs 1 & 2 Pass)
   publish-github-release:
-    name: Publish Verified Draft GitHub Release
+    name: Publish Verified GitHub Release
     needs: [verify-and-test, build-release-apk]
     if: startsWith(github.ref, 'refs/tags/v') && github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -217,7 +217,7 @@ jobs:
           name: prime-loader-verified-release
           path: release-output
 
-      - name: Publish Draft Release (Awaiting Real-Device Sign-Off)
+      - name: Publish Verified Release (Latest)
         uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0
         with:
           name: Prime Loader ${{ github.ref_name }}

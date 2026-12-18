@@ -39,7 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -111,9 +111,8 @@ fun AnimatedSplashEntry(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val ringAnim = remember { Animatable(if (reducedMotion) 1f else 0f) }
-    val monoAnim = remember { Animatable(if (reducedMotion) 1f else 0f) }
-    val secAnim = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val strokeAnim = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val fillAnim = remember { Animatable(if (reducedMotion) 1f else 0f) }
     val reflAnim = remember { Animatable(-1f) }
     val wordAnim = remember { Animatable(if (reducedMotion) 1f else 0f) }
     var sequenceFinished by remember { mutableStateOf(reducedMotion) }
@@ -121,9 +120,8 @@ fun AnimatedSplashEntry(
     LaunchedEffect(reducedMotion, isResumed) {
         if (!isResumed) return@LaunchedEffect
         if (reducedMotion) {
-            ringAnim.snapTo(1f)
-            monoAnim.snapTo(1f)
-            secAnim.snapTo(1f)
+            strokeAnim.snapTo(1f)
+            fillAnim.snapTo(1f)
             wordAnim.snapTo(1f)
             sequenceFinished = true
             return@LaunchedEffect
@@ -131,24 +129,19 @@ fun AnimatedSplashEntry(
         if (!sequenceFinished) {
             val f = speedPreset.factor.coerceIn(0.45f, 1.0f)
             coroutineScope {
-                // Step 2: Outer emblem ring structure forms (0..220ms)
-                launch { ringAnim.animateTo(1f, tween((220 * f).toInt(), easing = StructuralEase)) }
-                // Step 3: Central custom P monogram assembles (110..350ms)
+                // Phase 1: Progressive vector stroke-draw via PathMeasure (0..420ms)
+                launch { strokeAnim.animateTo(1f, tween((420 * f).toInt(), easing = StructuralEase)) }
+                // Phase 2: Metallic fill reveal (310..620ms)
                 launch {
-                    delay((110 * f).toLong())
-                    monoAnim.animateTo(1f, tween((240 * f).toInt(), easing = StructuralEase))
+                    delay((310 * f).toLong())
+                    fillAnim.animateTo(1f, tween((310 * f).toInt(), easing = StructuralEase))
                 }
-                // Step 4: Hooded crown & Android platform anchor reveal (230..420ms)
+                // Phase 3: Crimson/Blue metallic shimmer sweep + PRIME LOADER wordmark (540..840ms)
                 launch {
-                    delay((230 * f).toLong())
-                    secAnim.animateTo(1f, tween((190 * f).toInt(), easing = StructuralEase))
-                }
-                // Step 5 & 7: Single metallic reflection sweep + PRIME LOADER wordmark (380..620ms)
-                launch {
-                    delay((380 * f).toLong())
-                    launch { wordAnim.animateTo(1f, tween((210 * f).toInt(), easing = StructuralEase)) }
+                    delay((540 * f).toLong())
+                    launch { wordAnim.animateTo(1f, tween((240 * f).toInt(), easing = StructuralEase)) }
                     reflAnim.snapTo(0f)
-                    reflAnim.animateTo(1f, tween((240 * f).toInt(), easing = StructuralEase))
+                    reflAnim.animateTo(1f, tween((300 * f).toInt(), easing = StructuralEase))
                     reflAnim.snapTo(-1f)
                 }
             }
@@ -182,9 +175,8 @@ fun AnimatedSplashEntry(
         ) {
             PrimeLogoMark(
                 size = 112.dp,
-                ringProgress = ringAnim.value,
-                monogramProgress = monoAnim.value,
-                secondaryProgress = secAnim.value,
+                strokeProgress = strokeAnim.value,
+                fillProgress = fillAnim.value,
                 reflectionProgress = reflAnim.value,
                 darkPaletteOverride = true,
                 contentDesc = "Prime Loader official emblem"
@@ -193,7 +185,7 @@ fun AnimatedSplashEntry(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.alpha(wordAnim.value)
+                modifier = Modifier.graphicsLayer { alpha = wordAnim.value }
             ) {
                 Text("PRIME", color = textMain, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.2.sp)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -205,7 +197,7 @@ fun AnimatedSplashEntry(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.alpha(wordAnim.value)
+                modifier = Modifier.graphicsLayer { alpha = wordAnim.value }
             ) {
                 Box(modifier = Modifier.width(14.dp).height(2.dp).clip(CircleShape).background(crimson))
                 Box(modifier = Modifier.width(14.dp).height(2.dp).clip(CircleShape).background(blue))

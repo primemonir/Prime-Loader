@@ -79,6 +79,8 @@ import com.primemonir.loader.core.CardStylePreset
 import com.primemonir.loader.core.ConfigBackupManager
 import com.primemonir.loader.core.ExecutionEngineMode
 import com.primemonir.loader.core.FontScalePreset
+import com.primemonir.loader.core.HideProbeStatus
+import com.primemonir.loader.core.HideSyncAuditReport
 import com.primemonir.loader.core.LogEntry
 import com.primemonir.loader.core.NavBarStyle
 import com.primemonir.loader.core.SettingsSubPage
@@ -121,7 +123,6 @@ fun SettingsScreen(
     onSetFontScale: (FontScalePreset) -> Unit,
     onSetNavBarStyle: (NavBarStyle) -> Unit,
     onSetNavAutoHide: (Boolean) -> Unit,
-    onSetCompactHeader: (Boolean) -> Unit,
     onSetTelemetryStrip: (Boolean) -> Unit,
     onSetCompactDensity: (Boolean) -> Unit,
     onSetAnimSpeed: (SpeedPreset) -> Unit,
@@ -157,7 +158,13 @@ fun SettingsScreen(
     onResetAllSettings: () -> Unit,
     onCheckUpdatesWithModal: () -> Unit,
     onInstallUpdateRoot: () -> Unit,
-    onCancelUpdate: () -> Unit
+    onCancelUpdate: () -> Unit,
+    hideAuditReport: HideSyncAuditReport = HideSyncAuditReport(),
+    auditingHide: Boolean = false,
+    onRunHideAudit: () -> Unit = {},
+    onSetCloakRecents: (Boolean) -> Unit = {},
+    onSetLoadAndAutoExit: (Boolean) -> Unit = {},
+    onClearPanicQuarantine: () -> Unit = {}
 ) {
     val animMs = (160 * settings.animationSpeed.factor).toInt().coerceAtLeast(1)
 
@@ -179,16 +186,16 @@ fun SettingsScreen(
                 onSetTheme = onSetTheme, onSetAccent = onSetAccent,
                 onSetCardStyle = onSetCardStyle, onSetBorderStyle = onSetBorderStyle,
                 onSetFontScale = onSetFontScale, onSetNavBarStyle = onSetNavBarStyle,
-                onSetNavAutoHide = onSetNavAutoHide, onSetCompactHeader = onSetCompactHeader,
+                onSetNavAutoHide = onSetNavAutoHide,
                 onSetTelemetryStrip = onSetTelemetryStrip, onSetCompact = onSetCompactDensity,
                 onSetAnimSpeed = onSetAnimSpeed, onSetHaptics = onSetHaptics
             )
             SettingsSubPage.LANGUAGE -> LanguageSubScreen(settings, onBackToHub, onSetLanguage)
-            SettingsSubPage.KERNEL_ENGINE -> KernelEngineSubScreen(settings, onBackToHub, onSetExecutionMode, onSetAutoVerify, onSetCoreShredder, onSetSessionGuard, onSetAutoSelectProfile)
+            SettingsSubPage.KERNEL_ENGINE -> KernelEngineSubScreen(settings, onBackToHub, onSetExecutionMode, onSetAutoVerify, onSetCoreShredder, onSetSessionGuard, onSetAutoSelectProfile, onSetLoadAndAutoExit, onClearPanicQuarantine)
             SettingsSubPage.BOOT_AUTOMATION -> BootAutomationSubScreen(settings, onBackToHub, onSetAutoBoot, onSetBootApplyKernel, onSetBootApplyMem, onSetBootApplyIo, onSetBootApplyThermal, onSetBootDelay, onSetWatchdog)
             SettingsSubPage.AUTO_UPDATES -> AutoUpdatesSubScreen(settings, strings, updateStatus, onBackToHub, onSetAutoCheckUpdate, onSetAutoUpdateRoot, onCheckUpdatesWithModal, onInstallUpdateRoot, onCancelUpdate)
             SettingsSubPage.CONSOLE_LOGGING -> ConsoleLoggingSubScreen(settings, logs, onBackToHub, onSetLogSpeed, onSetLogBuffer, onSetShowLogMs, onSetConsoleFontSize, onSetAutoClearLogs, onClearLogs, onExportLogsFile)
-            SettingsSubPage.PRIVACY_SECURITY -> PrivacySecuritySubScreen(settings, onBackToHub, onSetFlagSecure, onSetAppLock, onSetStealthDisguise)
+            SettingsSubPage.PRIVACY_SECURITY -> PrivacySecuritySubScreen(settings, hideAuditReport, auditingHide, onBackToHub, onSetFlagSecure, onSetCloakRecents, onSetLoadAndAutoExit, onSetAppLock, onSetStealthDisguise, onRunHideAudit)
             SettingsSubPage.MAINTENANCE -> MaintenanceSubScreen(settings, configBackupMsg, onBackToHub, onExportConfigJson, onImportConfigJson, onPanicReset, onRemoveCustomPayload, onResetAllSettings)
             SettingsSubPage.USER_MANUAL -> UserManualSubScreen(settings, onBackToHub)
             SettingsSubPage.ABOUT_APP -> AboutAppSubScreen(settings, onBackToHub) { onOpenSubPage(SettingsSubPage.AUTO_UPDATES) }
@@ -369,7 +376,6 @@ private fun AppearanceSubScreen(
     onSetFontScale: (FontScalePreset) -> Unit,
     onSetNavBarStyle: (NavBarStyle) -> Unit,
     onSetNavAutoHide: (Boolean) -> Unit,
-    onSetCompactHeader: (Boolean) -> Unit,
     onSetTelemetryStrip: (Boolean) -> Unit,
     onSetCompact: (Boolean) -> Unit,
     onSetAnimSpeed: (SpeedPreset) -> Unit,
@@ -476,7 +482,6 @@ private fun AppearanceSubScreen(
                         SegmentedRow(listOf(SpeedPreset.INSTANT to "Instant", SpeedPreset.FAST to "Snappy", SpeedPreset.NORMAL to "Smooth"), settings.animationSpeed, settings.hapticsEnabled, onSetAnimSpeed)
                     }
                     ToggleSettingRow("Auto-Hide Nav Bar on Scroll", "Hides bottom navigation while scrolling down for full reading space", settings.navAutoHideOnScroll, settings.hapticsEnabled, onSetNavAutoHide)
-                    ToggleSettingRow("Always Compact Header", "Keeps top executive header sleek and minimal at all times", settings.compactHeaderMode, settings.hapticsEnabled, onSetCompactHeader)
                     ToggleSettingRow("Live Header Telemetry Strip", "Shows Root, Kernel, Battery & Temp under header when scrolled", settings.telemetryStripEnabled, settings.hapticsEnabled, onSetTelemetryStrip)
                     ToggleSettingRow("Compact Card Density", "Tightens vertical spacing across all tabs to show more data", settings.compactDensity, settings.hapticsEnabled, onSetCompact)
                     ToggleSettingRow("Tactile Haptic Feedback", "Crisp vibration on taps, switches, sliders & verification modals", settings.hapticsEnabled, settings.hapticsEnabled, onSetHaptics)
@@ -530,10 +535,37 @@ private fun KernelEngineSubScreen(
     onSetAutoVerify: (Boolean) -> Unit,
     onSetShredder: (Boolean) -> Unit,
     onSetSessionGuard: (Boolean) -> Unit,
-    onSetAutoSelect: (Boolean) -> Unit
+    onSetAutoSelect: (Boolean) -> Unit,
+    onSetLoadAndAutoExit: (Boolean) -> Unit,
+    onClearPanicQuarantine: () -> Unit
 ) {
     val palette = LocalPrimePalette.current
-    SubPageScaffold("Kernel Engine & Execution", "Driver injection strategy & millisecond verification guards", settings.hapticsEnabled, onBack) {
+    SubPageScaffold("Kernel Engine & Execution", "Atomic tmpfs lock, RAM staging & anti-panic controls", settings.hapticsEnabled, onBack) {
+        if (settings.quarantinedProfileId.isNotBlank() || settings.quarantinedPayloadSha.isNotBlank()) {
+            item {
+                PrimeCard(borderColor = palette.danger.copy(alpha = 0.7f)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("PANIC CIRCUIT BREAKER — QUARANTINE ACTIVE", color = palette.danger, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
+                        Text(
+                            settings.quarantinedReason.ifBlank { "Profile '${settings.quarantinedProfileId}' was quarantined after a suspected mid-load kernel panic." },
+                            color = palette.textPrimary, fontSize = 12.sp, lineHeight = 16.sp
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(38.dp)
+                                .primeClickable(RoundedCornerShape(10.dp), hapticsEnabled = settings.hapticsEnabled, hapticType = PrimeHaptic.CONFIRM, onClick = onClearPanicQuarantine)
+                                .background(palette.dangerSoft, RoundedCornerShape(10.dp))
+                                .border(1.dp, palette.danger.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Text("Clear Panic Quarantine", color = palette.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
         item {
             PrimeCard {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -547,8 +579,9 @@ private fun KernelEngineSubScreen(
                     }
                     ToggleSettingRow("Smart Auto-Profile Matcher v2", "Auto-selects the bundled driver matching kernel branch, ABI & ELF vermagic", settings.autoSelectMatchingProfile, settings.hapticsEnabled, onSetAutoSelect)
                     ToggleSettingRow("Instant Post-Load Verification", "Runs sub-100ms dmesg + boot_id proof check right after insmod", settings.autoVerifyPostLoad, settings.hapticsEnabled, onSetAutoVerify)
-                    ToggleSettingRow("Session Guard (Double-Run Blocker)", "Blocks accidental duplicate loading within the same boot cycle", settings.sessionGuardEnabled, settings.hapticsEnabled, onSetSessionGuard)
-                    ToggleSettingRow("Temp Auto-Shredder", "Zero-overwrites & deletes temporary staged .ko files immediately after load", settings.coreTempShredderEnabled, settings.hapticsEnabled, onSetShredder)
+                    ToggleSettingRow("Atomic Session Lock (Double-Run Blocker)", "Uses atomic /dev tmpfs lock (boot_id + SHA-256) to block duplicate insmod panics", settings.sessionGuardEnabled, settings.hapticsEnabled, onSetSessionGuard)
+                    ToggleSettingRow("RAM tmpfs Staging & Auto-Shredder", "Stages .ko in /dev tmpfs (chmod 700) and zero-shreds private temp immediately after load", settings.coreTempShredderEnabled, settings.hapticsEnabled, onSetShredder)
+                    ToggleSettingRow("Load & Auto-Exit Mode", "Closes root shell & exits Prime Loader automatically right after verified load & cleanup", settings.loadAndAutoExit, settings.hapticsEnabled, onSetLoadAndAutoExit)
                 }
             }
         }
@@ -773,19 +806,101 @@ private fun ConsoleLoggingSubScreen(
 @Composable
 private fun PrivacySecuritySubScreen(
     settings: UserSettings,
+    hideAudit: HideSyncAuditReport,
+    auditingHide: Boolean,
     onBack: () -> Unit,
     onSetFlagSecure: (Boolean) -> Unit,
+    onSetCloakRecents: (Boolean) -> Unit,
+    onSetLoadAndAutoExit: (Boolean) -> Unit,
     onSetAppLock: (Boolean) -> Unit,
-    onSetStealthDisguise: (Boolean) -> Unit
+    onSetStealthDisguise: (Boolean) -> Unit,
+    onRunHideAudit: () -> Unit
 ) {
     val palette = LocalPrimePalette.current
-    SubPageScaffold("Privacy & Security", "Screenshots, biometric lock & optional launcher icon", settings.hapticsEnabled, onBack) {
+    SubPageScaffold("Privacy, Stealth & Hardening", "FLAG_SECURE, recents cloak, auto-exit & read-only Hide Sync Auditor", settings.hapticsEnabled, onBack) {
         item {
-            PrimeCard(borderColor = if (settings.hideRecentsAndScreenshots) palette.warning else palette.border) {
+            PrimeCard(borderColor = if (settings.hideRecentsAndScreenshots || settings.cloakRecentsEnabled) palette.warning else palette.border) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ToggleSettingRow("Block Screenshots & Hide in Recents", "OFF by default so screenshots & Recents work normally. Turn ON for FLAG_SECURE privacy.", settings.hideRecentsAndScreenshots, settings.hapticsEnabled, onSetFlagSecure)
+                    ToggleSettingRow("Block Screenshots (FLAG_SECURE)", "Prevents screenshots and screen recording of Prime Loader windows", settings.hideRecentsAndScreenshots, settings.hapticsEnabled, onSetFlagSecure)
+                    ToggleSettingRow("Cloak in Recents Overview", "Excludes Prime Loader from Android Recents switcher independently of FLAG_SECURE", settings.cloakRecentsEnabled, settings.hapticsEnabled, onSetCloakRecents)
+                    ToggleSettingRow("Load & Auto-Exit Mode", "Terminates root shell & app process immediately after verified driver load & temp wipe", settings.loadAndAutoExit, settings.hapticsEnabled, onSetLoadAndAutoExit)
                     ToggleSettingRow("Biometric / PIN App Lock", "Require fingerprint or screen PIN when opening Prime Loader", settings.appLockEnabled, settings.hapticsEnabled, onSetAppLock)
-                    ToggleSettingRow("Optional Launcher Disguise", "Optionally swap launcher icon & name to 'System Notes'", settings.stealthDisguiseEnabled, settings.hapticsEnabled, onSetStealthDisguise)
+                    ToggleSettingRow("Launcher Icon Disguise", "Swaps launcher icon, app label & task title to 'System Notes'", settings.stealthDisguiseEnabled, settings.hapticsEnabled, onSetStealthDisguise)
+                }
+            }
+        }
+        item {
+            val scoreColor = when {
+                !hideAudit.audited -> palette.accent
+                hideAudit.score >= 80 -> palette.success
+                hideAudit.score >= 55 -> palette.warning
+                else -> palette.danger
+            }
+            PrimeCard(borderColor = scoreColor.copy(alpha = 0.45f)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("HIDE SYNC AUDITOR (READ-ONLY)", color = scoreColor, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.9.sp)
+                            Text(
+                                if (hideAudit.audited) "Stealth Readiness: ${hideAudit.score}/100 (${hideAudit.gradeLabel})" else "Capability-Driven Environment Audit",
+                                color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(scoreColor.copy(alpha = 0.14f))
+                                .border(1.dp, scoreColor.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (hideAudit.audited) "${hideAudit.score}%" else "READY",
+                                color = scoreColor, fontSize = 11.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                    Text(hideAudit.summary, color = palette.textSecondary, fontSize = 11.5.sp, lineHeight = 16.sp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .primeClickable(RoundedCornerShape(11.dp), hapticsEnabled = settings.hapticsEnabled, hapticType = PrimeHaptic.CONFIRM, onClick = onRunHideAudit)
+                            .background(palette.accent, RoundedCornerShape(11.dp)),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(if (auditingHide) "Scanning Read-Only Probes..." else "Run Hide Sync Audit", color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (hideAudit.items.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            hideAudit.items.forEach { item ->
+                                val stColor = when (item.status) {
+                                    HideProbeStatus.ACTIVE -> palette.success
+                                    HideProbeStatus.PARTIAL -> palette.warning
+                                    HideProbeStatus.NOT_DETECTED -> palette.textMuted
+                                    HideProbeStatus.UNAVAILABLE -> palette.danger
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.surfaceElevated)
+                                        .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(item.component, color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                        Text(item.status.name, color = stColor, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
+                                    }
+                                    Text(item.detail, color = palette.textSecondary, fontSize = 11.sp, lineHeight = 15.sp)
+                                    if (item.recommendation.isNotBlank()) {
+                                        Text(item.recommendation, color = palette.accent, fontSize = 10.5.sp, lineHeight = 14.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

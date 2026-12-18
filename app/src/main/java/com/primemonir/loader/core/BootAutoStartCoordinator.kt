@@ -106,7 +106,9 @@ object BootAutoStartCoordinator {
 
             if (settings.bootApplyKernelDriver) {
                 val (profile, compat) = hooks.evaluateSelectedProfile(env, settings)
-                if (compat.state != CompatibilityState.EXACT_RELEASE_VERIFIED || !compat.canAutoExecuteAtBoot) {
+                if (PanicCircuitBreaker.isProfileQuarantined(settings, profile.id, "")) {
+                    kernelSkipReason = "Blocked by Panic Circuit Breaker quarantine (${settings.quarantinedReason.ifBlank { "Suspected Panic" }})."
+                } else if (compat.state != CompatibilityState.EXACT_RELEASE_VERIFIED || !compat.canAutoExecuteAtBoot) {
                     kernelSkipReason = "Blocked unverified payload (state=${compat.state.name})."
                 } else {
                     val (alreadyActive, bootId) = hooks.isDriverAlreadyActive(env, profile, settings)

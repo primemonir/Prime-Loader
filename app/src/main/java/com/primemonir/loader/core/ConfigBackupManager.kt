@@ -24,7 +24,6 @@ object ConfigBackupManager {
             put("borderStyle", settings.borderStyle.name)
             put("navBarStyle", settings.navBarStyle.name)
             put("navAutoHideOnScroll", settings.navAutoHideOnScroll)
-            put("compactHeaderMode", settings.compactHeaderMode)
             put("telemetryStripEnabled", settings.telemetryStripEnabled)
             put("compactDensity", settings.compactDensity)
             put("language", settings.language.name)
@@ -58,6 +57,8 @@ object ConfigBackupManager {
             put("consoleFontSizeSp", settings.consoleFontSizeSp)
             put("autoClearLogsOnDeploy", settings.autoClearLogsOnDeploy)
             put("hideRecentsAndScreenshots", settings.hideRecentsAndScreenshots)
+            put("cloakRecentsEnabled", settings.cloakRecentsEnabled)
+            put("loadAndAutoExit", settings.loadAndAutoExit)
         }.toString(2)
 
     fun deserializeAndMigrate(rawJson: String, base: UserSettings): Pair<UserSettings?, String> = runCatching {
@@ -79,7 +80,6 @@ object ConfigBackupManager {
             borderStyle = enumOr(j.optString("borderStyle"), base.borderStyle),
             navBarStyle = enumOr(j.optString("navBarStyle"), base.navBarStyle),
             navAutoHideOnScroll = j.optBoolean("navAutoHideOnScroll", base.navAutoHideOnScroll),
-            compactHeaderMode = j.optBoolean("compactHeaderMode", base.compactHeaderMode),
             telemetryStripEnabled = j.optBoolean("telemetryStripEnabled", base.telemetryStripEnabled),
             compactDensity = j.optBoolean("compactDensity", base.compactDensity),
             language = enumOr(j.optString("language"), base.language),
@@ -112,7 +112,9 @@ object ConfigBackupManager {
             showLogMilliseconds = j.optBoolean("showLogMilliseconds", base.showLogMilliseconds),
             consoleFontSizeSp = j.optInt("consoleFontSizeSp", base.consoleFontSizeSp).coerceIn(10, 13),
             autoClearLogsOnDeploy = j.optBoolean("autoClearLogsOnDeploy", base.autoClearLogsOnDeploy),
-            hideRecentsAndScreenshots = j.optBoolean("hideRecentsAndScreenshots", base.hideRecentsAndScreenshots)
+            hideRecentsAndScreenshots = j.optBoolean("hideRecentsAndScreenshots", base.hideRecentsAndScreenshots),
+            cloakRecentsEnabled = j.optBoolean("cloakRecentsEnabled", base.cloakRecentsEnabled),
+            loadAndAutoExit = j.optBoolean("loadAndAutoExit", base.loadAndAutoExit)
         )
         restored to if (schema < CURRENT_SCHEMA_VERSION) "Migrated schema v$schema -> v$CURRENT_SCHEMA_VERSION safely." else "Parsed schema v$schema."
     }.getOrElse { null to "Invalid config JSON: ${it.localizedMessage ?: "Parse error"}" }

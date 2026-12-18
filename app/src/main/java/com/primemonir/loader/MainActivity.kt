@@ -7,7 +7,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -63,6 +67,7 @@ import com.primemonir.loader.ui.strings.stringsFor
 import com.primemonir.loader.ui.theme.LocalPrimePalette
 import com.primemonir.loader.ui.theme.PrimeTheme
 import com.primemonir.loader.ui.viewmodel.PrimeViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
@@ -80,8 +85,21 @@ class MainActivity : FragmentActivity() {
             val strings = remember(settings.language) { stringsFor(settings.language) }
             val systemDark = isSystemInDarkTheme()
 
-            LaunchedEffect(settings.hideRecentsAndScreenshots) {
-                StealthManager.applyWindowPrivacy(this@MainActivity, settings.hideRecentsAndScreenshots)
+            LaunchedEffect(settings.hideRecentsAndScreenshots, settings.cloakRecentsEnabled, settings.stealthDisguiseEnabled) {
+                StealthManager.applyWindowPrivacy(
+                    activity = this@MainActivity,
+                    blockScreenshots = settings.hideRecentsAndScreenshots,
+                    cloakRecents = settings.cloakRecentsEnabled,
+                    disguiseTaskLabel = settings.stealthDisguiseEnabled
+                )
+            }
+
+            LaunchedEffect(ui.autoExitRequested) {
+                if (ui.autoExitRequested) {
+                    delay(450L)
+                    finishAndRemoveTask()
+                    android.os.Process.killProcess(android.os.Process.myPid())
+                }
             }
 
             LaunchedEffect(settings.themeMode, systemDark) {
@@ -205,8 +223,10 @@ class MainActivity : FragmentActivity() {
 private fun PrimeMainShell(viewModel: PrimeViewModel) {
     val settings by viewModel.settings.collectAsState()
     val ui by viewModel.ui.collectAsState()
+    val liveTelemetry by viewModel.liveTelemetry.collectAsState()
     val strings = remember(settings.language) { stringsFor(settings.language) }
     val scope = rememberCoroutineScope()
+    val stateHolder = rememberSaveableStateHolder()
 
     val homeState = rememberLazyListState()
     val deviceState = rememberLazyListState()
@@ -261,7 +281,7 @@ private fun PrimeMainShell(viewModel: PrimeViewModel) {
     // Hide bottom navigation on ANY Settings sub-page AND when Home console is expanded!
     val inSettingsSubPage = ui.currentTab == NavTab.SETTINGS && ui.settingsSubPage != SettingsSubPage.HUB
     val navVisible = navScrollVisible && !inSettingsSubPage && !(ui.currentTab == NavTab.HOME && ui.consoleExpanded)
-    val tabFadeMs = (120 * settings.animationSpeed.factor).toInt().coerceAtLeast(1)
+    val tabFadeMs = (140 * settings.animationSpeed.factor).toInt().coerceAtLeast(1)
 
     val phaseLabel = when (ui.phase) {
         LoaderPhase.ACTIVE -> strings.statusActive
@@ -279,7 +299,6 @@ private fun PrimeMainShell(viewModel: PrimeViewModel) {
                 phase = ui.phase,
                 themeMode = settings.themeMode,
                 env = ui.env,
-                compactHeader = settings.compactHeaderMode,
                 showTelemetryStrip = settings.telemetryStripEnabled,
                 collapsed = headerCollapsed,
                 hapticsEnabled = settings.hapticsEnabled,
@@ -287,15 +306,20 @@ private fun PrimeMainShell(viewModel: PrimeViewModel) {
                     viewModel.jumpToHomeDashboard()
                     scope.launch { homeState.animateScrollToItem(0) }
                 },
-                onInfoClick = { viewModel.setHelpModalVisible(true) }
+                onInfoClick = { viewModel.setHelpModalVisible(true) },
+                liveTelemetry = liveTelemetry
             )
 
-            Crossfade(
+            AnimatedContent(
                 targetState = ui.currentTab,
-                animationSpec = tween(durationMillis = tabFadeMs, easing = FastOutSlowInEasing),
+                transitionSpec = {
+                    fadeIn(tween(durationMillis = tabFadeMs, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(durationMillis = (tabFadeMs * 0.78f).toInt().coerceAtLeast(1), easing = FastOutSlowInEasing))
+                },
                 label = "snappyTabSwitch",
                 modifier = Modifier.weight(1f)
             ) { tab ->
+                stateHolder.SaveableStateProvider(tab.name) {
                 when (tab) {
                     NavTab.HOME -> HomeScreen(
                         env = ui.env,
@@ -433,7 +457,6 @@ private fun PrimeMainShell(viewModel: PrimeViewModel) {
                         onSetFontScale = { viewModel.setFontScale(it) },
                         onSetNavBarStyle = { viewModel.setNavBarStyle(it) },
                         onSetNavAutoHide = { viewModel.setNavAutoHide(it) },
-                        onSetCompactHeader = { viewModel.setCompactHeader(it) },
                         onSetTelemetryStrip = { viewModel.setTelemetryStrip(it) },
                         onSetCompactDensity = { viewModel.setCompactDensity(it) },
                         onSetAnimSpeed = { viewModel.setAnimationSpeed(it) },
@@ -469,8 +492,15 @@ private fun PrimeMainShell(viewModel: PrimeViewModel) {
                         onResetAllSettings = { viewModel.resetAllSettings() },
                         onCheckUpdatesWithModal = { viewModel.checkForUpdates(showResultModal = true) },
                         onInstallUpdateRoot = { viewModel.installLatestUpdateWithRoot() },
-                        onCancelUpdate = { viewModel.cancelOngoingUpdate() }
+                        onCancelUpdate = { viewModel.cancelOngoingUpdate() },
+                        hideAuditReport = ui.hideAuditReport,
+                        auditingHide = ui.auditingHide,
+                        onRunHideAudit = { viewModel.runHideSyncAudit() },
+                        onSetCloakRecents = { viewModel.setCloakRecents(it) },
+                        onSetLoadAndAutoExit = { viewModel.setLoadAndAutoExit(it) },
+                        onClearPanicQuarantine = { viewModel.clearPanicQuarantine() }
                     )
+                }
                 }
             }
         }

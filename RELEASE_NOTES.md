@@ -1,75 +1,42 @@
-<div align="center">
+# PRIME LOADER v1.0.3 (`versionCode = 103`)
 
-<img src="[https://raw.githubusercontent.com/primemonir/Prime-Loader/main/docs/prime-banner.svg](https://raw.githubusercontent.com/primemonir/Prime-Loader/main/docs/prime-banner.svg)" alt="PRIME LOADER v1.0.2" width="100%" />
-
-# PRIME LOADER `v1.0.2`
-
-[![Version](https://img.shields.io/badge/Version-v1.0.2%20(102)-2563EB?style=for-the-badge)](https://github.com/primemonir/Prime-Loader/releases/tag/v1.0.2)
-[![Package](https://img.shields.io/badge/Package-com.primemonir.loader-0B0E14?style=for-the-badge)](#verification)
-[![Android](https://img.shields.io/badge/Android-8.0%20--%2015%2B-334155?style=for-the-badge&logo=android&logoColor=3DDC84)](#)
-[![Security](https://img.shields.io/badge/Build-R8%20Signed%20%2B%20SHA--256-DC2626?style=for-the-badge)](#verification)
-[![License](https://img.shields.io/badge/License-GPLv3-059669?style=for-the-badge)](https://github.com/primemonir/Prime-Loader/blob/main/LICENSE)
-
-**Official Brand Identity Redesign • Hardened Root Architecture • Signed `.plmod` Verification • Safe Rollback Engine**
-
-</div>
+**PRIME LOADER v1.0.3** delivers a ground-up upgrade across UI fluidity, anti-panic kernel safety, RAM-backed zero-trace staging, and read-only stealth auditing — backed by **70 automated JUnit tests**.
 
 ---
 
-## Official Brand Identity & Startup Redesign
-- **New PRIME LOADER Emblem:** Refined interlocking **P** monogram in metallic silver, restrained crimson, and controlled electric blue across launcher, adaptive (`29.40dp` safe-zone), Material You monochrome, small-size, and splash vector assets.
-- **Native AndroidX SplashScreen + Structural Reveal:** Unified Obsidian (`#0B0E14`) cold launch paired with a calm one-shot structural reveal respecting reduced-motion (`ANIMATOR_DURATION_SCALE`) and lifecycle pause/resume.
+## Highlights in v1.0.3
+
+### 1. Precision UI, Navigation & 120Hz Smoothness
+- **Fixed `56.dp` Clean Header:** Eliminated scroll-triggered height jumping and header crowding by locking `PrimeStickyHeader` to `56.dp`, moving version metadata to **Settings → About & Updates**, and removing the legacy `Always Compact Header` toggle.
+- **Wobble-Free Bottom Navigation:** Replaced competing `animateContentSize` + `AnimatedVisibility` + bouncy springs with smooth `RowScope.weight` animation (`190ms`, `FastOutSlowInEasing`), `DampingRatioNoBouncy`, and GPU `graphicsLayer` scaling.
+- **Progressive `PathMeasure` Splash Logo:** Zero-allocation vector stroke-draw → metallic fill reveal → crimson/blue shimmer sweep (~840ms one-shot; automatically skipped when `SpeedPreset.INSTANT` or system Reduced Motion is active).
+- **Faster Tab Switching & Lower Recomposition:** Replaced `Crossfade` with `140ms` `AnimatedContent` + `rememberSaveableStateHolder()`, moved scale/alpha animations to `graphicsLayer`, and isolated hot telemetry into a dedicated `liveTelemetry` `StateFlow`.
+
+### 2. Advanced Kernel Engine & Anti-Panic Protection
+- **Atomic `tmpfs` Boot-Session Lock (`/dev/.prime_core_session.lock.d`):** POSIX-atomic `NONE → PENDING → LOADED / FAILED` lock bound to `boot_id` + payload SHA-256 prevents duplicate `insmod` kernel panics even when drivers unlink themselves from `/proc/modules`.
+- **Panic-Detection Circuit Breaker:** Writes a persistent `pending_load` marker right before `insmod` and clears it once stable. If a mid-load kernel panic/reboot changes `boot_id`, the offending profile is quarantined as **Suspected Panic** and boot auto-load is automatically paused.
+- **`dmesg` Delta Error Analyzer:** Diffs kernel ring-buffer lines before and after `insmod` to surface exact root causes (`EALREADY`, `vermagic mismatch`, `Unknown symbol / modversions`, `16K page size`, `SELinux avc: denied`, `ENOKEY`, `CFI / Oops`) with remediation guidance directly in logs and `ExecutionErrorModal`.
+- **RAM-Backed (`tmpfs`) Zero-Trace Staging + Orphan Sweeper:** Stages decoded ELF drivers in `/dev/.pm_rt_*` (`chmod 700`) to avoid disk traces (with automatic `/data/local/tmp` fallback), shreds private temp files on completion, and sweeps any crash-orphaned staging directories on launch.
+- **Per-Profile Compatibility Cache (`VerifiedProfileCache`):** Preserves exact-release verification keys independently for every profile (`auto_adaptive`, `gki_*`, `custom_payload`) with seamless legacy fallback.
+- **Quick Settings Tile (`PrimeQuickTileService`):** One-tap Android Quick Settings tile showing live residency (`Active` / `Standby`) for instant `Verify Status` or `Deploy + Auto-Exit` guarded by Atomic Lock & Panic Circuit Breaker.
+- **Refreshed Bundled Drivers:** Synced all 5 ARM64 `.ko.sh` kernel drivers (`5.10`, `5.15`, `6.1`, `6.6`, `6.12`) with verified SHA-256 checksums.
+
+### 3. Stealth, Privacy & Environment Hardening
+- **Load & Auto-Exit Mode:** Optional setting that closes root shell handles and exits Prime Loader automatically once driver load, verification, and temp cleanup finish.
+- **Capability-Driven Hide Sync Auditor (Read-Only):** Non-destructively probes KernelSU / KernelSU Next, SusFS, LSPosed, Magisk DenyList, Zygisk, `tmpfs` staging, and app privacy flags to compute a **Stealth Readiness Score (0–100)** with zero risk of bootloops.
+- **Upgraded `StealthManager`:** Independent toggles for `FLAG_SECURE` screenshot blocking, Recents overview cloaking (`setExcludeFromRecents` + disguised `TaskDescription`), and launcher alias state inspection.
+
+### 4. Automated Test Coverage & CI
+- Expanded JVM test coverage from 45 to **70 `@Test` cases** across 16 suites (`KernelSessionLockTest`, `PanicCircuitBreakerTest`, `DmesgDeltaAnalyzerTest`, `HideSyncAuditorTest`, `VerifiedProfileCacheTest`).
+- Verified GitHub Actions universal release APK pipeline with `apksigner` V3.0 SHA-256 signing continuity check and automatic release publishing (`draft: false`, `make_latest: true`).
 
 ---
 
-## Core Security & Engineering Upgrades
-
-| Subsystem | What Changed in `v1.0.2` |
-| :--- | :--- |
-| **Universal Root Adapter** | Explicit adapter separation for **Magisk**, **Magisk Delta / Kitsune**, **KernelSU**, **KernelSU Next**, **APatch**, and generic `uid=0` backends + allowlist-first read-only diagnostic shell policy. |
-| **Bounded Root Execution** | Hard timeouts, coroutine cancellation, separate bounded `stdout`/`stderr` streams, and forced subprocess cleanup (`RootShellManager`). |
-| **6-State Capability Registry** | Non-destructive probes reporting `SUPPORTED`, `PARTIALLY_SUPPORTED`, `UNSUPPORTED`, `PERMISSION_DENIED`, `UNKNOWN`, and `NOT_TESTED` in both Rooted and Rootless modes. |
-| **Signed `.plmod` v1 & Trust** | Cryptographic `.plmod` signature & key-revocation checks (`PublisherKeyRegistry`), extraction-time `payload.zip` SHA-256 check, ZIP-bomb & duplicate-manifest blocking, and default rejection of unsigned ZIPs unless **Manual Review-Only Mode** is enabled. |
-| **Safe Change Manager** | Mandatory original-state snapshot, post-apply & post-rollback verification, compensating rollback, `fd.sync()` atomic JSON history with corrupt-file quarantine, and cancellation recovery. |
-| **Evidence-Based Kernel Engine** | Distinguishes `UNKNOWN`, `INCOMPATIBLE`, `NOT_TESTED`, and `EXACT_RELEASE_VERIFIED`; blocks `16k` vs `4k` page-size and ELF `vermagic` mismatches. |
-| **Hardened OTA Updater** | HTTPS trusted GitHub hosts, manual bounded redirects, download size caps, mandatory `.apk.sha256`, package/anti-downgrade check, signing certificate continuity, download cancel button, and no silent auto-installation. |
-| **Boot Automation & Guardian** | All boot opt-ins **OFF** by default; conservative `/data/adb` Bootloop Guardian preserves original module states via `.prime_quarantined` sentinels without forced automatic reboots on uncertain timeouts. |
-| **Data Privacy & Redaction** | Added `DiagnosticRedactor` to scrub IPv4/IPv6, MACs, secrets, and session IDs from exported reports/logs, plus DataStore `ReplaceFileCorruptionHandler`. |
-
----
-
-## Real-Device UI & Telemetry Fixes (from `v1.0.1`)
-- Fixed dark shadow box bleed inside selected translucent cards (`compositeOver`).
-- Fixed top header wrapping on `360dp` screens by moving theme switch to Settings.
-- Fixed Android 15 SELinux `0s` uptime, `Unknown` compiler, and delayed initial temperature via root-batched telemetry.
-- Fixed MediaTek `GPU / EGL: meow` via `dumpsys SurfaceFlinger` GLES parsing.
-- Fixed long module version wrapping, truncated engine module titles, Guardian Policy overlap, and initial `Unknown` flash.
-
-## Removed for Safety
-- Removed saved Wi-Fi credential extraction.
-- Removed vendor PMIC charging sysfs write control.
-- Removed unused `REQUEST_INSTALL_PACKAGES` permission.
-
----
-
-## Verification & Upgrade Integrity <a id="verification"></a>
-
-- **Application ID:** `com.primemonir.loader`
-- **Version:** `1.0.2` (`versionCode = 102`)
-- **Official Release Cert SHA-256:** `38F63974FD13DA21F371EF32E38B3A20C10F822B13235F1E729AE57C20B6BFC3`
-- **Automated Test Suite:** `11` JUnit suites (`45` test cases) verified by CI before APK packaging.
-
-~~~bash
-# Verify downloaded APK integrity
-sha256sum -c PrimeLoader-v1.0.2-universal.apk.sha256
-~~~
-
-> **Note:** Bundled ARM64 `.ko.sh` drivers target `4k` kernels (`5.10`–`6.12`); `16k` page-size kernels are blocked by design. Full kernel ABI compatibility depends on the live kernel's `modversions` symbols.
-
----
-
-<div align="center">
-
-Engineered by **PRIME MÔNÎR** • [Website](https://prime-web.netlify.app/) • [Telegram](https://t.me/Primemonir) • [GitHub](https://github.com/primemonir/Prime-Loader) • Licensed under **GPL-3.0**
-
-</div>
+## Bundled Driver SHA-256 Manifest
+| Driver | SHA-256 |
+|---|---|
+| `5.10.ko.sh` | `79bd81db5ceb8fbd795df250705c3332bd8cb16a3ef5ecb867606c0d53c2e6ab` |
+| `5.15.ko.sh` | `40d729c52b18b6360443e35c938da4842cd188cc41ca17bd35a743fba6ffda59` |
+| `6.1.ko.sh` | `823ba9d9a5269d68b12541c8c1482185809f9ec80e320eaec06043ea962b6043` |
+| `6.6.ko.sh` | `73b0763a6280ee2b068696b52b996b4427851526e29fbc9661561ba2fb57beb5` |
+| `6.12.ko.sh` | `f0519b5c15750ead6264b10cd7e60ef53726db447826e061987a55397899cd6c` |

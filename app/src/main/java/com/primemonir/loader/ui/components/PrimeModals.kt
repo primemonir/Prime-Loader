@@ -377,6 +377,24 @@ fun ExecutionErrorModal(result: ExecutionResult, hapticsEnabled: Boolean, onClos
                 Text(result.summary, color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
         }
+        result.dmesgDiagnosis?.takeIf { it.summary.isNotBlank() }?.let { diag ->
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(palette.warningSoft)
+                    .border(1.dp, palette.warning.copy(alpha = 0.45f), RoundedCornerShape(11.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("DMESG DELTA DIAGNOSIS • ${diag.category.name}", color = palette.warning, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
+                Text(diag.summary, color = palette.textPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 15.sp)
+                if (diag.remediation.isNotBlank()) {
+                    Text(diag.remediation, color = palette.textSecondary, fontSize = 11.sp, lineHeight = 15.sp)
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(12.dp))
         Column(
             modifier = Modifier

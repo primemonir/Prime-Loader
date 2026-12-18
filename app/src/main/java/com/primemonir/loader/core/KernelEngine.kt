@@ -11,7 +11,9 @@ import java.security.SecureRandom
 
 class KernelEngine(private val context: Context) {
 
-    private val lockFilePath = "/dev/.prime_core_session.lock"
+    private val lockDirPath = KernelSessionLock.LOCK_DIR_PATH
+    private val lockStatePath = KernelSessionLock.STATE_FILE_PATH
+    private val legacyLockFilePath = KernelSessionLock.LEGACY_LOCK_FILE_PATH
     private val ansiRegex = Regex("\u001B\\[[;\\d]*[ -/]*[@-~]")
     private val vermagicCache = mutableMapOf<String, String>()
 
@@ -388,8 +390,12 @@ class KernelEngine(private val context: Context) {
             // Layer 2: Fast module table check (<2ms)
             appendLine("MOD_HIT=0")
             appendLine("if grep -Fq '$safeSym' /proc/modules 2>/dev/null || [ -d '/sys/module/$safeSym' ] || [ -d '/sys/module/paradise' ]; then MOD_HIT=1; fi")
-            // Layer 3: boot_id-verified /dev tmpfs session seal (<2ms — immune to dmesg rotation, auto-clears on reboot)
-            appendLine("CUR_BID=\$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); LCK_HIT=0; if [ -f '$lockFilePath' ] && ([ -z \"\$CUR_BID\" ] || grep -Fq \"boot=\$CUR_BID\" '$lockFilePath'); then LCK_HIT=1; fi")
+            // Layer 3: Atomic /dev tmpfs boot-session lock state-machine (<2ms — immune to dmesg rotation, auto-clears on reboot)
+            appendLine("CUR_BID=\$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); LCK_HIT=0; LCK_STATE='NONE'")
+            appendLine("if [ -f '$lockStatePath' ]; then")
+            appendLine("  LCK_STATE=\$(grep '^state=' '$lockStatePath' 2>/dev/null | head -n1 | cut -d= -f2)")
+            appendLine("  if [ \"\$LCK_STATE\" = 'LOADED' ] && ([ -z \"\$CUR_BID\" ] || grep -Fq \"boot=\$CUR_BID\" '$lockStatePath'); then LCK_HIT=1; fi")
+            appendLine("elif [ -f '$legacyLockFilePath' ] && ([ -z \"\$CUR_BID\" ] || grep -Fq \"boot=\$CUR_BID\" '$legacyLockFilePath'); then LCK_HIT=1; LCK_STATE='LOADED'; fi")
             // Layer 4: Fast kprobes check (<2ms)
             appendLine("KP_HIT=0; KP_LINE=\"\"")
             appendLine("if [ -r /sys/kernel/debug/kprobes/list ]; then KP_LINE=\$(grep -F 'paradise' /sys/kernel/debug/kprobes/list 2>/dev/null | head -n 1); [ -n \"\$KP_LINE\" ] && KP_HIT=1; fi")
@@ -547,12 +553,49 @@ class KernelEngine(private val context: Context) {
     }
 
     /**
-     * Sub-Second MT-Parity Kernel Driver Injector.
+     * Reads current atomic tmpfs session lock record from `/dev/.prime_core_session.lock.d/state`.
+     */
+    suspend fun readAtomicSessionLock(): SessionLockRecord = withContext(Dispatchers.IO) {
+        val out = UniversalRootAdapter.exec(
+            "if [ -f '$lockStatePath' ]; then cat '$lockStatePath' 2>/dev/null; elif [ -f '$legacyLockFilePath' ]; then echo 'state=LOADED'; cat '$legacyLockFilePath' 2>/dev/null; fi",
+            timeoutMs = 3_000L
+        ).stdout
+        KernelSessionLock.parse(out.joinToString("\n"))
+    }
+
+    /**
+     * Orphan Sweeper (v1.0.3): cleans leftover RAM tmpfs (`/dev/.pm_rt_*`), `/data/local/tmp/.pm_*`,
+     * and private staging dirs left behind after crashes or kernel panics.
+     */
+    suspend fun sweepOrphanStagingDirs(): Int = withContext(Dispatchers.IO) {
+        var cleaned = 0
+        runCatching {
+            context.noBackupFilesDir.listFiles()?.forEach { f ->
+                if (f.name.startsWith(".rt_")) {
+                    if (f.deleteRecursively()) cleaned++
+                }
+            }
+        }
+        val out = UniversalRootAdapter.exec(
+            "CNT=0; for d in /dev/.pm_rt_* /data/local/tmp/.pm_*; do [ -e \"\$d\" ] || continue; rm -rf \"\$d\" 2>/dev/null && CNT=\$((CNT+1)); done; echo \"SWEPT=\$CNT\"",
+            timeoutMs = 4_000L
+        ).stdout
+        val rootCleaned = out.firstOrNull { it.startsWith("SWEPT=") }?.removePrefix("SWEPT=")?.trim()?.toIntOrNull() ?: 0
+        cleaned + rootCleaned
+    }
+
+    /**
+     * v1.0.3 Hardened Kernel Driver Injector:
+     *  - Atomic tmpfs boot-session lock state-machine (NONE -> PENDING -> LOADED / FAILED)
+     *  - RAM-backed tmpfs (`/dev/.pm_rt_*`, chmod 700) zero-trace staging with `/data/local/tmp` fallback
+     *  - Pre/Post `dmesg` delta capture & root-cause error diagnosis
+     *  - Immediate zero-fill shred & cleanup in `finally`
      */
     suspend fun executeProfile(
         env: RootEnvironment,
         profile: DriverProfile,
         settings: UserSettings,
+        forceReload: Boolean = false,
         onLog: (LogLevel, String) -> Unit
     ): Pair<ExecutionResult, DeepDriverCheckReport?> = withContext(Dispatchers.IO) {
         val start = System.nanoTime()
@@ -560,104 +603,206 @@ class KernelEngine(private val context: Context) {
         val randToken = buildRandomToken(8)
         val privateDir = File(context.noBackupFilesDir, ".rt_$randToken").apply { mkdirs() }
         val privateStage = File(privateDir, "stage_$randToken")
-        val tmpDir = "/data/local/tmp/.pm_$randToken"
+        val ramStageDir = "/dev/.pm_rt_$randToken"
+        val diskFallbackDir = "/data/local/tmp/.pm_$randToken"
+        var activeStageDir = ramStageDir
+        var stagingMedium = "RAM tmpfs (/dev)"
 
         var exitCode = -1
         var methodUsed = "Direct Root ELF insmod"
         var tempCleaned = false
         var verifyReport: DeepDriverCheckReport? = null
+        var dmesgDiagnosis: DmesgErrorDiagnosis? = null
+        var lockAcquired = false
+
+        val currentBootId = runCatching {
+            File("/proc/sys/kernel/random/boot_id").readText().trim()
+        }.getOrDefault(env.bootSessionId).ifBlank { env.bootSessionId }
+        val payloadSha = computeProfilePayloadSha256(env, profile)
 
         try {
-            val resolvedName = stagePayloadToPrivateTemp(env, profile, privateStage, onLog)
-            if (resolvedName == null || !privateStage.exists() || privateStage.length() == 0L) {
-                exitCode = 2
-                val msg = "No matching driver payload for kernel ${env.kernelBranch}. Pick a profile or import a .ko/.ko.sh file."
+            // Step A: Atomic tmpfs Boot-Session Lock check BEFORE touching kernel
+            val existingLock = readAtomicSessionLock()
+            val lockEval = KernelSessionLock.evaluateAcquire(
+                existing = existingLock,
+                currentBootId = currentBootId,
+                payloadSha256 = payloadSha,
+                nowMs = System.currentTimeMillis(),
+                forceReload = forceReload || !settings.sessionGuardEnabled
+            )
+            if (lockEval.decision != LockAcquireDecision.ACQUIRE_ALLOWED) {
+                exitCode = 17 // EEXIST
+                val msg = lockEval.reason
                 logs.add(msg)
-                onLog(LogLevel.ERR, msg)
+                onLog(LogLevel.WARN, msg)
+                dmesgDiagnosis = DmesgErrorDiagnosis(
+                    category = DmesgErrorCategory.EALREADY,
+                    title = "Atomic Session Lock Blocked Duplicate Load",
+                    summary = msg,
+                    remediation = "Driver is already active or pending in this boot session. Reboot before reloading, or use Force Reload if intentionally replacing."
+                )
             } else {
-                val lower = resolvedName.lowercase()
-                val rawBytes = privateStage.readBytes()
-                val forceScript = settings.executionEngineMode == ExecutionEngineMode.DIRECT_SH_SCRIPT
-
-                val decodedElf: ByteArray? = if (!forceScript && (lower.endsWith(".ko.sh") || lower.endsWith(".sh"))) {
-                    extractEmbeddedKoBinaryFast(rawBytes)
-                } else if (lower.endsWith(".ko") && rawBytes.size > 4 &&
-                    rawBytes[0] == 0x7F.toByte() && rawBytes[1] == 'E'.code.toByte() &&
-                    rawBytes[2] == 'L'.code.toByte() && rawBytes[3] == 'F'.code.toByte()
-                ) {
-                    rawBytes
-                } else null
-
-                if (decodedElf != null) {
-                    val elfLocal = File(privateDir, "drv_$randToken.ko")
-                    elfLocal.writeBytes(decodedElf)
-                    val targetKo = "$tmpDir/drv_$randToken.ko"
-
-                    onLog(LogLevel.SYS, "Decoded ARM64 ELF (${decodedElf.size / 1024} KB) — injecting via direct Root insmod...")
-
-                    val insmodCmd = buildString {
-                        append("mkdir -p '$tmpDir' && chmod 755 '$tmpDir' && ")
-                        append("cat '${elfLocal.absolutePath}' > '$targetKo' && ")
-                        append("chmod 644 '$targetKo' && ")
-                        append("(chcon u:object_r:shell_data_file:s0 '$targetKo' 2>/dev/null || true) && ")
-                        append("INSMOD_BIN=\$(command -v insmod 2>/dev/null || echo /system/bin/insmod); ")
-                        append("\"\$INSMOD_BIN\" '$targetKo' 2>&1")
-                    }
-
-                    var execRes = UniversalRootAdapter.exec(insmodCmd, timeoutMs = 15_000L)
-                    var code = execRes.exitCode
-                    var outLines = execRes.combinedOutput
-                    methodUsed = "Direct Root ELF insmod (MT Speed)"
-
-                    if (code != 0 && settings.executionEngineMode == ExecutionEngineMode.AUTO_ELF_FIRST &&
-                        !outLines.joinToString(" ").contains("File exists", true) &&
-                        (lower.endsWith(".ko.sh") || lower.endsWith(".sh"))
-                    ) {
-                        onLog(LogLevel.WARN, "ELF insmod exited $code — running MT-style sh fallback...")
-                        val targetSh = "$tmpDir/run_$randToken.sh"
-                        val shCmd = "mkdir -p '$tmpDir' && cat '${privateStage.absolutePath}' > '$targetSh' && chmod 755 '$targetSh' && export TMPDIR='$tmpDir' && cd '$tmpDir' && sh '$targetSh' 2>&1"
-                        val shRes = UniversalRootAdapter.exec(shCmd, timeoutMs = 15_000L)
-                        code = shRes.exitCode
-                        outLines = shRes.combinedOutput
-                        methodUsed = "Direct Root sh Script (MT Fallback)"
-                    }
-
-                    exitCode = code
-                    val clean = outLines.map { stripAnsi(it).trim() }.filter { it.isNotBlank() }
-                    logs.addAll(clean)
-                    clean.take(12).forEach { onLog(if (exitCode == 0) LogLevel.OK else LogLevel.ERR, it) }
+                val allowReset = existingLock.state != SessionLockState.NONE
+                val acqCmd = KernelSessionLock.buildAcquirePendingShell(
+                    bootId = currentBootId,
+                    payloadSha256 = payloadSha,
+                    profileId = profile.id,
+                    timestampMs = System.currentTimeMillis(),
+                    allowResetExisting = allowReset
+                )
+                val acqOut = UniversalRootAdapter.exec(acqCmd, timeoutMs = 4_000L).stdout
+                if (acqOut.any { it.trim() == "LOCK_CONTENDED" }) {
+                    exitCode = 16 // EBUSY
+                    val msg = "Atomic lock contention in $lockDirPath — another load is in progress."
+                    logs.add(msg)
+                    onLog(LogLevel.WARN, msg)
                 } else {
-                    methodUsed = "Direct Root Script/Binary"
-                    val safeName = resolvedName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                    val targetPath = "$tmpDir/$safeName"
-                    val runner = if (lower.endsWith(".sh")) "sh '$targetPath' 2>&1" else "'$targetPath' 2>&1"
-                    val execCmd = "mkdir -p '$tmpDir' && chmod 755 '$tmpDir' && cat '${privateStage.absolutePath}' > '$targetPath' && chmod 755 '$targetPath' && (chcon u:object_r:shell_data_file:s0 '$targetPath' 2>/dev/null || true) && export TMPDIR='$tmpDir' && cd '$tmpDir' && $runner"
-                    onLog(LogLevel.SYS, "Executing '$resolvedName' in /data/local/tmp via direct Root...")
-                    val execRes = UniversalRootAdapter.exec(execCmd, timeoutMs = 15_000L)
-                    val code = execRes.exitCode
-                    val outLines = execRes.combinedOutput
-                    exitCode = code
-                    val clean = outLines.map { stripAnsi(it).trim() }.filter { it.isNotBlank() }
-                    logs.addAll(clean)
-                    clean.take(12).forEach { onLog(if (exitCode == 0) LogLevel.OK else LogLevel.ERR, it) }
-                }
+                    lockAcquired = true
+                    onLog(LogLevel.SYS, "Atomic tmpfs lock acquired -> state=PENDING (boot=${currentBootId.take(8)}).")
 
-                if (exitCode == 0) {
-                    UniversalRootAdapter.exec(
-                        "printf 'boot=%s\\nprofile=%s\\n' '${env.bootSessionId}' '${profile.id}' > '$lockFilePath' && chmod 600 '$lockFilePath'",
-                        timeoutMs = 4_000L
-                    )
-                    if (settings.autoVerifyPostLoad) {
-                        val rep = runKernelCheck(env, profile.moduleSymbol, deepScan = false)
-                        verifyReport = rep
-                        if (rep.isKernelLoaded) {
-                            onLog(LogLevel.OK, "Verified in kernel (${rep.durationMs}ms): ${rep.confidenceLabel}")
+                    val resolvedName = stagePayloadToPrivateTemp(env, profile, privateStage, onLog)
+                    if (resolvedName == null || !privateStage.exists() || privateStage.length() == 0L) {
+                        exitCode = 2
+                        val msg = "No matching driver payload for kernel ${env.kernelBranch}. Pick a profile or import a .ko/.ko.sh file."
+                        logs.add(msg)
+                        onLog(LogLevel.ERR, msg)
+                    } else {
+                        // Step B: Probe RAM-backed tmpfs staging (`/dev/.pm_rt_*`, chmod 700), fallback to /data/local/tmp
+                        val probeTmpfs = UniversalRootAdapter.exec(
+                            "if grep -q ' /dev tmpfs ' /proc/mounts 2>/dev/null && mkdir -p '$ramStageDir' 2>/dev/null && chmod 700 '$ramStageDir' 2>/dev/null; then echo 'RAM_OK'; else echo 'DISK_FALLBACK'; fi",
+                            timeoutMs = 4_000L
+                        ).stdout
+                        if (probeTmpfs.any { it.trim() == "RAM_OK" }) {
+                            activeStageDir = ramStageDir
+                            stagingMedium = "RAM tmpfs (/dev)"
+                            onLog(LogLevel.SYS, "Zero-trace staging ready in RAM tmpfs (chmod 700).")
                         } else {
-                            onLog(LogLevel.WARN, "Exit 0 (no [paradise] tag in dmesg — normal for custom modules).")
+                            activeStageDir = diskFallbackDir
+                            stagingMedium = "/data/local/tmp (fallback)"
+                            onLog(LogLevel.WARN, "RAM tmpfs unavailable — using /data/local/tmp with post-load shredder.")
+                        }
+
+                        // Step C: Capture pre-insmod dmesg tail watermark for delta analysis
+                        val dmesgBefore = UniversalRootAdapter.exec("dmesg 2>/dev/null | tail -n 20", timeoutMs = 3_000L)
+                            .stdout.map { stripAnsi(it) }
+
+                        val lower = resolvedName.lowercase()
+                        val rawBytes = privateStage.readBytes()
+                        val forceScript = settings.executionEngineMode == ExecutionEngineMode.DIRECT_SH_SCRIPT
+
+                        val decodedElf: ByteArray? = if (!forceScript && (lower.endsWith(".ko.sh") || lower.endsWith(".sh"))) {
+                            extractEmbeddedKoBinaryFast(rawBytes)
+                        } else if (lower.endsWith(".ko") && rawBytes.size > 4 &&
+                            rawBytes[0] == 0x7F.toByte() && rawBytes[1] == 'E'.code.toByte() &&
+                            rawBytes[2] == 'L'.code.toByte() && rawBytes[3] == 'F'.code.toByte()
+                        ) {
+                            rawBytes
+                        } else null
+
+                        val rawInsmodOut = mutableListOf<String>()
+
+                        if (decodedElf != null) {
+                            val elfLocal = File(privateDir, "drv_$randToken.ko")
+                            elfLocal.writeBytes(decodedElf)
+                            val targetKo = "$activeStageDir/drv_$randToken.ko"
+
+                            onLog(LogLevel.SYS, "Decoded ARM64 ELF (${decodedElf.size / 1024} KB) — injecting from $stagingMedium...")
+
+                            val insmodCmd = buildString {
+                                append("mkdir -p '$activeStageDir' && chmod 700 '$activeStageDir' && ")
+                                append("cat '${elfLocal.absolutePath}' > '$targetKo' && ")
+                                append("chmod 600 '$targetKo' && ")
+                                append("(chcon u:object_r:shell_data_file:s0 '$targetKo' 2>/dev/null || true) && ")
+                                append("INSMOD_BIN=\$(command -v insmod 2>/dev/null || echo /system/bin/insmod); ")
+                                append("\"\$INSMOD_BIN\" '$targetKo' 2>&1")
+                            }
+
+                            var execRes = UniversalRootAdapter.exec(insmodCmd, timeoutMs = 15_000L)
+                            var code = execRes.exitCode
+                            var outLines = execRes.combinedOutput
+                            methodUsed = "Direct Root ELF insmod ($stagingMedium)"
+
+                            if (code != 0 && settings.executionEngineMode == ExecutionEngineMode.AUTO_ELF_FIRST &&
+                                !outLines.joinToString(" ").contains("File exists", true) &&
+                                (lower.endsWith(".ko.sh") || lower.endsWith(".sh"))
+                            ) {
+                                onLog(LogLevel.WARN, "ELF insmod exited $code — running MT-style sh fallback...")
+                                val targetSh = "$activeStageDir/run_$randToken.sh"
+                                val shCmd = "mkdir -p '$activeStageDir' && chmod 700 '$activeStageDir' && cat '${privateStage.absolutePath}' > '$targetSh' && chmod 700 '$targetSh' && export TMPDIR='$activeStageDir' && cd '$activeStageDir' && sh '$targetSh' 2>&1"
+                                val shRes = UniversalRootAdapter.exec(shCmd, timeoutMs = 15_000L)
+                                code = shRes.exitCode
+                                outLines = shRes.combinedOutput
+                                methodUsed = "Direct Root sh Script ($stagingMedium)"
+                            }
+
+                            exitCode = code
+                            val clean = outLines.map { stripAnsi(it).trim() }.filter { it.isNotBlank() }
+                            rawInsmodOut.addAll(clean)
+                            logs.addAll(clean)
+                            clean.take(12).forEach { onLog(if (exitCode == 0) LogLevel.OK else LogLevel.ERR, it) }
+                        } else {
+                            methodUsed = "Direct Root Script/Binary ($stagingMedium)"
+                            val safeName = resolvedName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                            val targetPath = "$activeStageDir/$safeName"
+                            val runner = if (lower.endsWith(".sh")) "sh '$targetPath' 2>&1" else "'$targetPath' 2>&1"
+                            val execCmd = "mkdir -p '$activeStageDir' && chmod 700 '$activeStageDir' && cat '${privateStage.absolutePath}' > '$targetPath' && chmod 700 '$targetPath' && (chcon u:object_r:shell_data_file:s0 '$targetPath' 2>/dev/null || true) && export TMPDIR='$activeStageDir' && cd '$activeStageDir' && $runner"
+                            onLog(LogLevel.SYS, "Executing '$resolvedName' in $stagingMedium via direct Root...")
+                            val execRes = UniversalRootAdapter.exec(execCmd, timeoutMs = 15_000L)
+                            exitCode = execRes.exitCode
+                            val clean = execRes.combinedOutput.map { stripAnsi(it).trim() }.filter { it.isNotBlank() }
+                            rawInsmodOut.addAll(clean)
+                            logs.addAll(clean)
+                            clean.take(12).forEach { onLog(if (exitCode == 0) LogLevel.OK else LogLevel.ERR, it) }
+                        }
+
+                        // Step D: Capture post-insmod dmesg delta & diagnose
+                        val dmesgAfter = UniversalRootAdapter.exec("dmesg 2>/dev/null | tail -n 48", timeoutMs = 3_000L)
+                            .stdout.map { stripAnsi(it) }
+                        val diag = DmesgDeltaAnalyzer.analyze(dmesgBefore, dmesgAfter, rawInsmodOut, exitCode)
+                        dmesgDiagnosis = diag
+
+                        if (exitCode == 0) {
+                            UniversalRootAdapter.exec(
+                                KernelSessionLock.buildTransitionShell(
+                                    nextState = SessionLockState.LOADED,
+                                    bootId = currentBootId,
+                                    payloadSha256 = payloadSha,
+                                    profileId = profile.id,
+                                    timestampMs = System.currentTimeMillis()
+                                ),
+                                timeoutMs = 4_000L
+                            )
+                            onLog(LogLevel.OK, "Atomic tmpfs lock sealed -> state=LOADED.")
+                            if (settings.autoVerifyPostLoad) {
+                                val rep = runKernelCheck(env, profile.moduleSymbol, deepScan = false)
+                                verifyReport = rep
+                                if (rep.isKernelLoaded) {
+                                    onLog(LogLevel.OK, "Verified in kernel (${rep.durationMs}ms): ${rep.confidenceLabel}")
+                                } else {
+                                    onLog(LogLevel.WARN, "Exit 0 (no [paradise] tag in dmesg — normal for custom modules).")
+                                }
+                            }
+                        } else {
+                            UniversalRootAdapter.exec(
+                                KernelSessionLock.buildTransitionShell(
+                                    nextState = SessionLockState.FAILED,
+                                    bootId = currentBootId,
+                                    payloadSha256 = payloadSha,
+                                    profileId = profile.id,
+                                    timestampMs = System.currentTimeMillis()
+                                ),
+                                timeoutMs = 4_000L
+                            )
+                            onLog(LogLevel.ERR, "dmesg Delta Diagnosis: ${diag.title} — ${diag.summary}")
+                            if (diag.remediation.isNotBlank()) {
+                                onLog(LogLevel.WARN, "Hint: ${diag.remediation}")
+                            }
+                            if (diag.deltaLines.isNotEmpty()) {
+                                logs.add("--- dmesg delta (${diag.deltaLines.size} lines) ---")
+                                logs.addAll(diag.deltaLines.takeLast(8))
+                            }
                         }
                     }
-                } else {
-                    onLog(LogLevel.ERR, "Kernel load failed (exit $exitCode).")
                 }
             }
         } catch (t: Throwable) {
@@ -665,8 +810,20 @@ class KernelEngine(private val context: Context) {
             val msg = t.message ?: "Unexpected runtime exception"
             logs.add(msg)
             onLog(LogLevel.ERR, "Execution error: $msg")
+            if (lockAcquired) {
+                UniversalRootAdapter.exec(
+                    KernelSessionLock.buildTransitionShell(
+                        nextState = SessionLockState.FAILED,
+                        bootId = currentBootId,
+                        payloadSha256 = payloadSha,
+                        profileId = profile.id,
+                        timestampMs = System.currentTimeMillis()
+                    ),
+                    timeoutMs = 3_000L
+                )
+            }
         } finally {
-            tempCleaned = shredAllTemp(privateDir, tmpDir, settings.coreTempShredderEnabled)
+            tempCleaned = shredAllTemp(privateDir, activeStageDir, settings.coreTempShredderEnabled)
         }
 
         val durationMs = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
@@ -682,10 +839,13 @@ class KernelEngine(private val context: Context) {
             summary = when {
                 ok && verified -> "Kernel Loaded & Verified in ${durationMs}ms"
                 ok -> "Loaded cleanly in ${durationMs}ms"
+                dmesgDiagnosis != null && dmesgDiagnosis.title.isNotBlank() -> dmesgDiagnosis.title
                 else -> "Driver load failed (exit $exitCode)"
             },
             outputLines = logs,
-            dmesgProof = verifyReport?.dmesgProofLines.orEmpty()
+            dmesgProof = verifyReport?.dmesgProofLines.orEmpty().ifEmpty { dmesgDiagnosis?.deltaLines?.takeLast(8).orEmpty() },
+            dmesgDiagnosis = dmesgDiagnosis,
+            stagingMedium = stagingMedium
         )
         res to verifyReport
     }
@@ -728,7 +888,7 @@ class KernelEngine(private val context: Context) {
 
     suspend fun panicCleanAndReset(): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            UniversalRootAdapter.exec("rm -rf '$lockFilePath' /data/local/tmp/.pm_*", timeoutMs = 5_000L)
+            UniversalRootAdapter.exec("rm -rf '$lockDirPath' '$legacyLockFilePath' /dev/.pm_rt_* /data/local/tmp/.pm_*", timeoutMs = 5_000L)
             context.noBackupFilesDir.listFiles()?.forEach { if (it.name.startsWith(".rt_")) it.deleteRecursively() }
             context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
             true
@@ -737,10 +897,11 @@ class KernelEngine(private val context: Context) {
 
     suspend fun runFullDiagnostic(env: RootEnvironment): List<DiagnosticItem> = withContext(Dispatchers.IO) {
         val out = UniversalRootAdapter.exec(
-            "echo LCK=\$([ -f '$lockFilePath' ] && echo 1 || echo 0); echo INS=\$(command -v insmod 2>/dev/null || echo Missing)",
+            "echo LCK=\$([ -f '$lockStatePath' ] && grep '^state=' '$lockStatePath' 2>/dev/null | head -n1 | cut -d= -f2 || ([ -f '$legacyLockFilePath' ] && echo LOADED || echo NONE)); echo INS=\$(command -v insmod 2>/dev/null || echo Missing)",
             timeoutMs = 5_000L
         ).stdout
-        val lockExists = out.any { it.trim() == "LCK=1" }
+        val lockStateStr = out.firstOrNull { it.startsWith("LCK=") }?.removePrefix("LCK=")?.trim().orEmpty().ifBlank { "NONE" }
+        val lockExists = lockStateStr == "LOADED"
         val insmodPath = out.firstOrNull { it.startsWith("INS=") }?.removePrefix("INS=")?.trim().orEmpty().ifBlank { "Unknown" }
         val bundledCount = runCatching {
             context.assets.list("drivers").orEmpty().count { it.endsWith(".ko.sh") || it.endsWith(".ko") }
@@ -754,7 +915,7 @@ class KernelEngine(private val context: Context) {
             DiagnosticItem("Bundled Drivers", "$bundledCount real .ko.sh payloads", bundledCount >= 5),
             DiagnosticItem("insmod Binary", insmodPath, insmodPath != "Missing"),
             DiagnosticItem("SELinux Policy", env.seLinuxMode, env.seLinuxMode != "Unknown"),
-            DiagnosticItem("Session Seal", if (lockExists) "Active in /dev tmpfs" else "Clean / Standby", true)
+            DiagnosticItem("Atomic Session Lock", if (lockExists) "LOADED in /dev tmpfs" else "$lockStateStr (/dev tmpfs)", true)
         )
     }
 

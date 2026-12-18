@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/prime-banner.svg" alt="PRIME LOADER v1.0.2 Official Banner" width="100%" />
+<img src="docs/prime-banner.svg" alt="PRIME LOADER v1.0.3 Official Banner" width="100%" />
 
 <br/><br/>
 
-[![Release Gate](https://img.shields.io/badge/v1.0.2%20Gate-RELEASE%20BLOCKED%20(Build%20%26%20Device%20Pending)-DC2626?style=for-the-badge)](docs/RELEASE_REPORT.md)
+[![Release Gate](https://img.shields.io/badge/v1.0.3%20Gate-RELEASE%20BLOCKED%20(Build%20%26%20Device%20Pending)-DC2626?style=for-the-badge)](docs/RELEASE_REPORT.md)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-2563EB?style=for-the-badge&logo=gnu)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-API%2026--35-0B0E14?style=for-the-badge&logo=android&logoColor=3DDC84)](#build--github-handoff)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-334155?style=for-the-badge&logo=kotlin&logoColor=white)](#architecture)
@@ -19,9 +19,9 @@
 
 ## Overview & Honest Release Status
 
-**PRIME LOADER** (`com.primemonir.loader`, `v1.0.2`, `versionCode = 102`) is an open-source Android system diagnostics, evidence-based kernel module management, and safe root engineering suite built in Kotlin and Jetpack Compose.
+**PRIME LOADER** (`com.primemonir.loader`, `v1.0.3`, `versionCode = 103`) is an open-source Android system diagnostics, evidence-based kernel module management, and safe root engineering suite built in Kotlin and Jetpack Compose.
 
-> **Current Status:** **`RELEASE BLOCKED`** *(Source Package Ready — Build & Device Validation Pending)* — Source engineering, security hardening, official brand identity, and 11 automated JUnit test suites (45 `@Test` cases) are complete in source. Gate G4 (40-char CI action pinning & removal of global Gradle fallback) and `distributionSha256Sum` are resolved; Gates G3 (`gradle-wrapper.jar` binary) and G5–G19 (Kotlin compilation, JVM test execution, R8 APK build & signing verification, and real-device validation) remain pending external execution. See [`docs/RELEASE_REPORT.md`](docs/RELEASE_REPORT.md).
+> **Current Status:** **`RELEASE BLOCKED`** *(Source Package Ready — Build & Device Validation Pending)* — Source engineering, security hardening, official brand identity, and 16 automated JUnit test suites (70 `@Test` cases) are complete in source. Gate G4 (40-char CI action pinning & removal of global Gradle fallback) and `distributionSha256Sum` are resolved; Gates G3 (`gradle-wrapper.jar` binary) and G5–G19 (Kotlin compilation, JVM test execution, R8 APK build & signing verification, and real-device validation) remain pending external execution. See [`docs/RELEASE_REPORT.md`](docs/RELEASE_REPORT.md).
 
 ---
 

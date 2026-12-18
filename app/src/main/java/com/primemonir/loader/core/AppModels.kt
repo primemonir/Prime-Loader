@@ -552,7 +552,9 @@ data class ExecutionResult(
     val executionMethod: String,
     val summary: String,
     val outputLines: List<String>,
-    val dmesgProof: List<String> = emptyList()
+    val dmesgProof: List<String> = emptyList(),
+    val dmesgDiagnosis: DmesgErrorDiagnosis? = null,
+    val stagingMedium: String = ""
 )
 
 data class DiagnosticItem(
@@ -588,7 +590,6 @@ data class UserSettings(
     val borderStyle: BorderStylePreset = BorderStylePreset.STANDARD,
     val navBarStyle: NavBarStyle = NavBarStyle.FLOATING_PILL,
     val navAutoHideOnScroll: Boolean = true,
-    val compactHeaderMode: Boolean = false,
     val telemetryStripEnabled: Boolean = true,
     val compactDensity: Boolean = false,
     val language: AppLanguage = AppLanguage.EN,
@@ -627,6 +628,8 @@ data class UserSettings(
     val autoClearLogsOnDeploy: Boolean = false,
     // Privacy & Security
     val hideRecentsAndScreenshots: Boolean = false,
+    val cloakRecentsEnabled: Boolean = false,
+    val loadAndAutoExit: Boolean = false,
     val appLockEnabled: Boolean = false,
     val stealthDisguiseEnabled: Boolean = false,
     // Session & Vault State
@@ -635,6 +638,7 @@ data class UserSettings(
     val lastActiveProfileId: String = "auto_adaptive",
     val lastActiveProfileName: String = "",
     val verifiedProfileKey: String = "",
+    val verifiedProfileKeysCache: String = "",
     val allowUnverifiedModuleReviewOnly: Boolean = false,
     val customPayloadPath: String = "",
     val customPayloadName: String = "",
@@ -642,5 +646,14 @@ data class UserSettings(
     val bootAttemptStartedAtMs: Long = 0L,
     val bootAttemptBootId: String = "",
     val consecutiveBootFailures: Int = 0,
-    val watchdogTripped: Boolean = false
+    val watchdogTripped: Boolean = false,
+    // v1.0.3 Panic-Detection Circuit Breaker State
+    val pendingLoadActive: Boolean = false,
+    val pendingLoadProfileId: String = "",
+    val pendingLoadBootId: String = "",
+    val pendingLoadPayloadSha: String = "",
+    val pendingLoadTimestamp: Long = 0L,
+    val quarantinedProfileId: String = "",
+    val quarantinedPayloadSha: String = "",
+    val quarantinedReason: String = ""
 )

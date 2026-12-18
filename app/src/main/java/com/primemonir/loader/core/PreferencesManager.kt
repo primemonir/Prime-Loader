@@ -33,7 +33,6 @@ class PreferencesManager(private val context: Context) {
         val BORDER_STYLE = stringPreferencesKey("border_style")
         val NAV_STYLE = stringPreferencesKey("nav_bar_style")
         val NAV_AUTOHIDE = booleanPreferencesKey("nav_autohide")
-        val COMPACT_HEADER = booleanPreferencesKey("compact_header")
         val TELEMETRY_STRIP = booleanPreferencesKey("telemetry_strip")
         val COMPACT = booleanPreferencesKey("compact_density")
         val LANGUAGE = stringPreferencesKey("language")
@@ -72,6 +71,8 @@ class PreferencesManager(private val context: Context) {
         val LOG_AUTOCLEAR = booleanPreferencesKey("auto_clear_logs_deploy")
 
         val FLAG_SECURE = booleanPreferencesKey("hide_recents_secure")
+        val CLOAK_RECENTS = booleanPreferencesKey("cloak_recents_enabled")
+        val LOAD_AUTO_EXIT = booleanPreferencesKey("load_and_auto_exit")
         val APP_LOCK = booleanPreferencesKey("app_lock_enabled")
         val STEALTH_DISGUISE = booleanPreferencesKey("stealth_disguise")
 
@@ -80,6 +81,7 @@ class PreferencesManager(private val context: Context) {
         val LAST_PROFILE_ID = stringPreferencesKey("last_profile_id")
         val LAST_PROFILE_NAME = stringPreferencesKey("last_profile_name")
         val VERIFIED_PROFILE_KEY = stringPreferencesKey("verified_profile_key")
+        val VERIFIED_PROFILE_KEYS_CACHE = stringPreferencesKey("verified_profile_keys_cache")
         val ALLOW_UNVERIFIED_MOD_REVIEW = booleanPreferencesKey("allow_unverified_mod_review")
         val CUSTOM_PAYLOAD_PATH = stringPreferencesKey("custom_payload_path")
         val CUSTOM_PAYLOAD_NAME = stringPreferencesKey("custom_payload_name")
@@ -89,6 +91,14 @@ class PreferencesManager(private val context: Context) {
         val BOOT_ATTEMPT_BID = stringPreferencesKey("boot_attempt_bid")
         val BOOT_FAILURES = intPreferencesKey("consecutive_boot_failures")
         val WATCHDOG_TRIPPED = booleanPreferencesKey("watchdog_tripped")
+        val PENDING_LOAD_ACTIVE = booleanPreferencesKey("pending_load_active")
+        val PENDING_LOAD_PROFILE = stringPreferencesKey("pending_load_profile_id")
+        val PENDING_LOAD_BOOT_ID = stringPreferencesKey("pending_load_boot_id")
+        val PENDING_LOAD_SHA = stringPreferencesKey("pending_load_payload_sha")
+        val PENDING_LOAD_TS = longPreferencesKey("pending_load_ts")
+        val QUARANTINED_PROFILE = stringPreferencesKey("quarantined_profile_id")
+        val QUARANTINED_SHA = stringPreferencesKey("quarantined_payload_sha")
+        val QUARANTINED_REASON = stringPreferencesKey("quarantined_reason")
     }
 
     val settingsFlow: Flow<UserSettings> = context.primeDataStore.data.map { p ->
@@ -100,7 +110,6 @@ class PreferencesManager(private val context: Context) {
             borderStyle = runCatching { BorderStylePreset.valueOf(p[Keys.BORDER_STYLE] ?: "STANDARD") }.getOrDefault(BorderStylePreset.STANDARD),
             navBarStyle = runCatching { NavBarStyle.valueOf(p[Keys.NAV_STYLE] ?: "FLOATING_PILL") }.getOrDefault(NavBarStyle.FLOATING_PILL),
             navAutoHideOnScroll = p[Keys.NAV_AUTOHIDE] ?: true,
-            compactHeaderMode = p[Keys.COMPACT_HEADER] ?: false,
             telemetryStripEnabled = p[Keys.TELEMETRY_STRIP] ?: true,
             compactDensity = p[Keys.COMPACT] ?: false,
             language = runCatching { AppLanguage.valueOf(p[Keys.LANGUAGE] ?: "EN") }.getOrDefault(AppLanguage.EN),
@@ -138,6 +147,8 @@ class PreferencesManager(private val context: Context) {
             autoClearLogsOnDeploy = p[Keys.LOG_AUTOCLEAR] ?: false,
 
             hideRecentsAndScreenshots = p[Keys.FLAG_SECURE] ?: false,
+            cloakRecentsEnabled = p[Keys.CLOAK_RECENTS] ?: (p[Keys.FLAG_SECURE] ?: false),
+            loadAndAutoExit = p[Keys.LOAD_AUTO_EXIT] ?: false,
             appLockEnabled = p[Keys.APP_LOCK] ?: false,
             stealthDisguiseEnabled = p[Keys.STEALTH_DISGUISE] ?: false,
 
@@ -146,6 +157,7 @@ class PreferencesManager(private val context: Context) {
             lastActiveProfileId = p[Keys.LAST_PROFILE_ID] ?: "auto_adaptive",
             lastActiveProfileName = p[Keys.LAST_PROFILE_NAME] ?: "",
             verifiedProfileKey = p[Keys.VERIFIED_PROFILE_KEY] ?: "",
+            verifiedProfileKeysCache = p[Keys.VERIFIED_PROFILE_KEYS_CACHE] ?: "",
             allowUnverifiedModuleReviewOnly = p[Keys.ALLOW_UNVERIFIED_MOD_REVIEW] ?: false,
             customPayloadPath = p[Keys.CUSTOM_PAYLOAD_PATH] ?: "",
             customPayloadName = p[Keys.CUSTOM_PAYLOAD_NAME] ?: "",
@@ -153,7 +165,15 @@ class PreferencesManager(private val context: Context) {
             bootAttemptStartedAtMs = p[Keys.BOOT_ATTEMPT_TS] ?: 0L,
             bootAttemptBootId = p[Keys.BOOT_ATTEMPT_BID] ?: "",
             consecutiveBootFailures = p[Keys.BOOT_FAILURES] ?: 0,
-            watchdogTripped = p[Keys.WATCHDOG_TRIPPED] ?: false
+            watchdogTripped = p[Keys.WATCHDOG_TRIPPED] ?: false,
+            pendingLoadActive = p[Keys.PENDING_LOAD_ACTIVE] ?: false,
+            pendingLoadProfileId = p[Keys.PENDING_LOAD_PROFILE] ?: "",
+            pendingLoadBootId = p[Keys.PENDING_LOAD_BOOT_ID] ?: "",
+            pendingLoadPayloadSha = p[Keys.PENDING_LOAD_SHA] ?: "",
+            pendingLoadTimestamp = p[Keys.PENDING_LOAD_TS] ?: 0L,
+            quarantinedProfileId = p[Keys.QUARANTINED_PROFILE] ?: "",
+            quarantinedPayloadSha = p[Keys.QUARANTINED_SHA] ?: "",
+            quarantinedReason = p[Keys.QUARANTINED_REASON] ?: ""
         )
     }
 
@@ -166,7 +186,6 @@ class PreferencesManager(private val context: Context) {
     suspend fun setBorderStyle(style: BorderStylePreset) = edit { it[Keys.BORDER_STYLE] = style.name }
     suspend fun setNavBarStyle(style: NavBarStyle) = edit { it[Keys.NAV_STYLE] = style.name }
     suspend fun setNavAutoHide(enabled: Boolean) = edit { it[Keys.NAV_AUTOHIDE] = enabled }
-    suspend fun setCompactHeader(enabled: Boolean) = edit { it[Keys.COMPACT_HEADER] = enabled }
     suspend fun setTelemetryStrip(enabled: Boolean) = edit { it[Keys.TELEMETRY_STRIP] = enabled }
     suspend fun setCompactDensity(enabled: Boolean) = edit { it[Keys.COMPACT] = enabled }
     suspend fun setLanguage(lang: AppLanguage) = edit { it[Keys.LANGUAGE] = lang.name }
@@ -209,6 +228,8 @@ class PreferencesManager(private val context: Context) {
     suspend fun setAutoClearLogsOnDeploy(enabled: Boolean) = edit { it[Keys.LOG_AUTOCLEAR] = enabled }
 
     suspend fun setHideRecentsSecure(enabled: Boolean) = edit { it[Keys.FLAG_SECURE] = enabled }
+    suspend fun setCloakRecents(enabled: Boolean) = edit { it[Keys.CLOAK_RECENTS] = enabled }
+    suspend fun setLoadAndAutoExit(enabled: Boolean) = edit { it[Keys.LOAD_AUTO_EXIT] = enabled }
     suspend fun setAppLock(enabled: Boolean) = edit { it[Keys.APP_LOCK] = enabled }
     suspend fun setStealthDisguise(enabled: Boolean) = edit { it[Keys.STEALTH_DISGUISE] = enabled }
 
@@ -223,6 +244,8 @@ class PreferencesManager(private val context: Context) {
     suspend fun clearCustomPayload() = edit {
         it[Keys.CUSTOM_PAYLOAD_PATH] = ""
         it[Keys.CUSTOM_PAYLOAD_NAME] = ""
+        val existingCache = it[Keys.VERIFIED_PROFILE_KEYS_CACHE] ?: ""
+        it[Keys.VERIFIED_PROFILE_KEYS_CACHE] = VerifiedProfileCache.remove(existingCache, "custom_payload")
         if (it[Keys.LAST_PROFILE_ID] == "custom_payload") it[Keys.LAST_PROFILE_ID] = "auto_adaptive"
     }
 
@@ -231,7 +254,11 @@ class PreferencesManager(private val context: Context) {
         it[Keys.LAST_ACTIVE_TS] = System.currentTimeMillis()
         it[Keys.LAST_PROFILE_ID] = profileId
         it[Keys.LAST_PROFILE_NAME] = profileName
-        if (verifiedKey.isNotBlank()) it[Keys.VERIFIED_PROFILE_KEY] = verifiedKey
+        if (verifiedKey.isNotBlank()) {
+            it[Keys.VERIFIED_PROFILE_KEY] = verifiedKey
+            val existingCache = it[Keys.VERIFIED_PROFILE_KEYS_CACHE] ?: ""
+            it[Keys.VERIFIED_PROFILE_KEYS_CACHE] = VerifiedProfileCache.put(existingCache, profileId, verifiedKey)
+        }
     }
 
     suspend fun clearSessionState() = edit {
@@ -251,7 +278,6 @@ class PreferencesManager(private val context: Context) {
         it[Keys.BORDER_STYLE] = s.borderStyle.name
         it[Keys.NAV_STYLE] = s.navBarStyle.name
         it[Keys.NAV_AUTOHIDE] = s.navAutoHideOnScroll
-        it[Keys.COMPACT_HEADER] = s.compactHeaderMode
         it[Keys.TELEMETRY_STRIP] = s.telemetryStripEnabled
         it[Keys.COMPACT] = s.compactDensity
         it[Keys.LANGUAGE] = s.language.name
@@ -285,6 +311,8 @@ class PreferencesManager(private val context: Context) {
         it[Keys.CONSOLE_FONT_SP] = s.consoleFontSizeSp
         it[Keys.LOG_AUTOCLEAR] = s.autoClearLogsOnDeploy
         it[Keys.FLAG_SECURE] = s.hideRecentsAndScreenshots
+        it[Keys.CLOAK_RECENTS] = s.cloakRecentsEnabled
+        it[Keys.LOAD_AUTO_EXIT] = s.loadAndAutoExit
     }
 
     suspend fun resetAllPreferences() = edit { it.clear() }
@@ -310,6 +338,41 @@ class PreferencesManager(private val context: Context) {
         it[Keys.AUTO_BOOT] = false
         it[Keys.BOOT_PENDING] = false
         it[Keys.WATCHDOG_TRIPPED] = true
+    }
+
+
+    suspend fun markPendingKernelLoad(profileId: String, bootId: String, payloadSha: String, nowMs: Long = System.currentTimeMillis()) = edit {
+        it[Keys.PENDING_LOAD_ACTIVE] = true
+        it[Keys.PENDING_LOAD_PROFILE] = profileId
+        it[Keys.PENDING_LOAD_BOOT_ID] = bootId
+        it[Keys.PENDING_LOAD_SHA] = payloadSha.lowercase()
+        it[Keys.PENDING_LOAD_TS] = nowMs
+    }
+
+    suspend fun clearPendingKernelLoad() = edit {
+        it[Keys.PENDING_LOAD_ACTIVE] = false
+        it[Keys.PENDING_LOAD_PROFILE] = ""
+        it[Keys.PENDING_LOAD_BOOT_ID] = ""
+        it[Keys.PENDING_LOAD_SHA] = ""
+        it[Keys.PENDING_LOAD_TS] = 0L
+    }
+
+    suspend fun quarantineSuspectedPanic(profileId: String, payloadSha: String, reason: String) = edit {
+        it[Keys.PENDING_LOAD_ACTIVE] = false
+        it[Keys.PENDING_LOAD_PROFILE] = ""
+        it[Keys.PENDING_LOAD_BOOT_ID] = ""
+        it[Keys.PENDING_LOAD_SHA] = ""
+        it[Keys.PENDING_LOAD_TS] = 0L
+        it[Keys.QUARANTINED_PROFILE] = profileId
+        it[Keys.QUARANTINED_SHA] = payloadSha.lowercase()
+        it[Keys.QUARANTINED_REASON] = reason
+        it[Keys.BOOT_OPT_KERNEL] = false
+    }
+
+    suspend fun clearPanicQuarantine() = edit {
+        it[Keys.QUARANTINED_PROFILE] = ""
+        it[Keys.QUARANTINED_SHA] = ""
+        it[Keys.QUARANTINED_REASON] = ""
     }
 
     private suspend fun edit(block: (MutablePreferences) -> Unit) {

@@ -2,10 +2,8 @@ package com.primemonir.loader.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -21,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,17 +48,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.primemonir.loader.BuildConfig
 import com.primemonir.loader.core.AppThemeMode
+import com.primemonir.loader.core.HardwareTelemetry
 import com.primemonir.loader.core.LoaderPhase
 import com.primemonir.loader.core.NavBarStyle
 import com.primemonir.loader.core.NavTab
@@ -68,6 +67,12 @@ import com.primemonir.loader.ui.theme.LocalPrimeBorderWidth
 import com.primemonir.loader.ui.theme.LocalPrimePalette
 import java.util.Locale
 
+/**
+ * v1.0.3 Fixed 56.dp Clean Executive Sticky Header:
+ *  - Constant 56.dp height across all scroll positions (zero layout jumping).
+ *  - Clean brand mark + title only (version badge & subtitle moved to Settings -> About & Updates).
+ *  - Separate [liveTelemetry] parameter avoids full-tree recomposition on hot telemetry ticks.
+ */
 @Composable
 fun PrimeStickyHeader(
     appName: String,
@@ -75,17 +80,19 @@ fun PrimeStickyHeader(
     phase: LoaderPhase,
     themeMode: AppThemeMode,
     env: RootEnvironment,
-    compactHeader: Boolean,
     showTelemetryStrip: Boolean,
     collapsed: Boolean,
     hapticsEnabled: Boolean,
     onBrandHomeClick: () -> Unit,
-    onInfoClick: () -> Unit
+    onInfoClick: () -> Unit,
+    liveTelemetry: HardwareTelemetry = env.telemetry
 ) {
     val palette = LocalPrimePalette.current
-    val isCompact = compactHeader || collapsed
-    val padV by animateDpAsState(if (isCompact) 8.dp else 12.dp, tween(170, easing = FastOutSlowInEasing), label = "hdrPad")
-    val borderAlpha by animateFloatAsState(if (collapsed) 1f else 0.5f, tween(170), label = "hdrBorder")
+    val borderAlpha by animateFloatAsState(
+        targetValue = if (collapsed) 1f else 0.48f,
+        animationSpec = tween(160, easing = FastOutSlowInEasing),
+        label = "hdrBorder"
+    )
 
     val (pillColor, pillBg, isPulsing) = when (phase) {
         LoaderPhase.ACTIVE -> Triple(palette.success, palette.successSoft, true)
@@ -95,9 +102,11 @@ fun PrimeStickyHeader(
         LoaderPhase.STANDBY -> Triple(palette.textMuted, palette.surfaceElevated, false)
     }
 
-    val headerGradient = Brush.verticalGradient(
-        colors = listOf(palette.surfaceGlass, palette.surface.copy(alpha = 0.96f))
-    )
+    val headerGradient = remember(palette.surfaceGlass, palette.surface) {
+        Brush.verticalGradient(
+            colors = listOf(palette.surfaceGlass, palette.surface.copy(alpha = 0.96f))
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -108,10 +117,11 @@ fun PrimeStickyHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = padV),
+                .height(56.dp)
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Clickable Executive Brand Cluster — balanced weight(1f) so it NEVER overflows 360dp screens!
+            // Fixed-height Brand Cluster — never wraps or overflows on compact screens
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -121,55 +131,20 @@ fun PrimeStickyHeader(
                         pressScale = 0.96f,
                         onClick = onBrandHomeClick
                     )
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PrimeLogoMark(size = if (isCompact) 30.dp else 34.dp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Column(verticalArrangement = Arrangement.Center, modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = appName.uppercase(),
-                            color = palette.textPrimary,
-                            fontSize = if (isCompact) 13.sp else 14.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 0.6.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(palette.accentSoft)
-                                .border(1.dp, palette.accent.copy(alpha = 0.38f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = "v${BuildConfig.VERSION_NAME}",
-                                color = palette.accent,
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                    if (!isCompact) {
-                        Text(
-                            text = "KERNEL & ROOT SUITE",
-                            color = palette.textMuted,
-                            fontSize = 8.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.1.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                PrimeLogoMark(size = 30.dp)
+                Spacer(modifier = Modifier.width(9.dp))
+                Text(
+                    text = appName.uppercase(),
+                    color = palette.textPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.8.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Spacer(modifier = Modifier.width(8.dp))
@@ -183,7 +158,7 @@ fun PrimeStickyHeader(
                 tint = palette.accent,
                 containerColor = palette.accentSoft,
                 borderColor = palette.accent.copy(alpha = 0.35f),
-                size = 33.dp,
+                size = 34.dp,
                 iconSize = 16.dp,
                 hapticsEnabled = hapticsEnabled,
                 onClick = onInfoClick
@@ -193,11 +168,11 @@ fun PrimeStickyHeader(
         // Optional Live Micro-Telemetry Header Strip when scrolled
         AnimatedVisibility(
             visible = showTelemetryStrip && collapsed && env.checked,
-            enter = expandVertically(tween(170)) + fadeIn(tween(150)),
-            exit = shrinkVertically(tween(150)) + fadeOut(tween(120))
+            enter = expandVertically(tween(160, easing = FastOutSlowInEasing)) + fadeIn(tween(140)),
+            exit = shrinkVertically(tween(140, easing = FastOutSlowInEasing)) + fadeOut(tween(110))
         ) {
-            val liveTemp = if (env.telemetry.cpuTempC > 0f) env.telemetry.cpuTempC else env.telemetry.batteryTempC
-            val tempLabel = if (liveTemp > 0f) String.format(Locale.US, "%.0f°C", liveTemp) else env.telemetry.uptimeLabel
+            val liveTemp = if (liveTelemetry.cpuTempC > 0f) liveTelemetry.cpuTempC else liveTelemetry.batteryTempC
+            val tempLabel = if (liveTemp > 0f) String.format(Locale.US, "%.0f°C", liveTemp) else liveTelemetry.uptimeLabel
 
             Row(
                 modifier = Modifier
@@ -219,7 +194,7 @@ fun PrimeStickyHeader(
                 )
                 MicroStatChip(
                     icon = Icons.Rounded.Thermostat,
-                    text = if (env.telemetry.batteryPercent >= 0) "${env.telemetry.batteryPercent}% • $tempLabel" else tempLabel,
+                    text = if (liveTelemetry.batteryPercent >= 0) "${liveTelemetry.batteryPercent}% • $tempLabel" else tempLabel,
                     tint = palette.textSecondary
                 )
             }
@@ -229,7 +204,8 @@ fun PrimeStickyHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(LocalPrimeBorderWidth.current)
-                .background(palette.border.copy(alpha = borderAlpha))
+                .graphicsLayer { alpha = borderAlpha }
+                .background(palette.border)
         )
     }
 }
@@ -251,6 +227,12 @@ private fun MicroStatChip(icon: ImageVector, text: String, tint: Color) {
     }
 }
 
+/**
+ * v1.0.3 Wobble-Free Bottom Navigation Bar:
+ *  - Uses `RowScope.weight` animation (`tween(190ms, FastOutSlowInEasing)`) instead of fighting
+ *    `animateContentSize` + `AnimatedVisibility` + bouncy springs.
+ *  - Uses `Spring.DampingRatioNoBouncy` and `graphicsLayer` GPU scaling for silky 60/90/120Hz motion.
+ */
 @Composable
 fun PrimeNavBar(
     currentTab: NavTab,
@@ -275,8 +257,8 @@ fun PrimeNavBar(
 
     AnimatedVisibility(
         visible = visible,
-        enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) { it + 56 } + fadeIn(tween(170)),
-        exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it + 56 } + fadeOut(tween(130)),
+        enter = slideInVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)) { it + 56 } + fadeIn(tween(150)),
+        exit = slideOutVertically(tween(160, easing = FastOutSlowInEasing)) { it + 56 } + fadeOut(tween(120)),
         modifier = modifier
     ) {
         if (navBarStyle == NavBarStyle.FLOATING_PILL) {
@@ -294,7 +276,7 @@ fun PrimeNavBar(
                         .background(palette.surfaceGlass)
                         .border(LocalPrimeBorderWidth.current, palette.borderStrong, CircleShape)
                         .padding(horizontal = 6.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     items.forEach { (tab, icon) ->
@@ -322,7 +304,7 @@ fun PrimeNavBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     items.forEach { (tab, icon) ->
@@ -342,7 +324,7 @@ fun PrimeNavBar(
 }
 
 @Composable
-private fun MorphingNavItem(
+private fun RowScope.MorphingNavItem(
     label: String,
     icon: ImageVector,
     selected: Boolean,
@@ -353,38 +335,61 @@ private fun MorphingNavItem(
     val palette = LocalPrimePalette.current
     val bg by animateColorAsState(
         targetValue = if (selected) palette.accentSoft else Color.Transparent,
-        animationSpec = tween(180),
+        animationSpec = tween(190, easing = FastOutSlowInEasing),
         label = "navItemBg"
     )
     val tint by animateColorAsState(
         targetValue = if (selected) palette.accent else palette.textMuted,
-        animationSpec = tween(180),
+        animationSpec = tween(190, easing = FastOutSlowInEasing),
         label = "navItemTint"
     )
     val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.12f else 0.96f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (selected) 1.08f else 0.96f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "navItemScale"
     )
     val shape = if (compact) CircleShape else RoundedCornerShape(14.dp)
 
     if (compact) {
+        val itemWeight by animateFloatAsState(
+            targetValue = if (selected) 2.05f else 1f,
+            animationSpec = tween(190, easing = FastOutSlowInEasing),
+            label = "navItemWeight"
+        )
+        val labelAlpha by animateFloatAsState(
+            targetValue = if (selected) 1f else 0f,
+            animationSpec = tween(150, easing = FastOutSlowInEasing),
+            label = "navLabelAlpha"
+        )
+
         Row(
             modifier = Modifier
-                .animateContentSize(spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow))
-                .primeClickable(shape = shape, hapticsEnabled = hapticsEnabled, pressScale = 0.93f, onClick = onClick)
+                .weight(itemWeight)
+                .height(42.dp)
+                .primeClickable(shape = shape, hapticsEnabled = hapticsEnabled, pressScale = 0.95f, onClick = onClick)
                 .background(bg, shape)
                 .border(
                     width = if (selected) 1.dp else 0.dp,
-                    color = if (selected) palette.accent.copy(alpha = 0.32f) else Color.Transparent,
+                    color = if (selected) palette.accent.copy(alpha = 0.34f) else Color.Transparent,
                     shape = shape
                 )
-                .padding(horizontal = if (selected) 12.dp else 10.dp, vertical = 9.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Icon(icon, label, tint = tint, modifier = Modifier.size(19.dp).scale(iconScale))
-            AnimatedVisibility(visible = selected) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier
+                    .size(19.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
+            )
+            if (selected || labelAlpha > 0.05f) {
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = label,
                     color = tint,
@@ -392,19 +397,31 @@ private fun MorphingNavItem(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.padding(start = 5.dp)
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.graphicsLayer { alpha = labelAlpha }
                 )
             }
         }
     } else {
         Column(
             modifier = Modifier
-                .primeClickable(shape = shape, hapticsEnabled = hapticsEnabled, pressScale = 0.93f, onClick = onClick)
+                .weight(1f)
+                .primeClickable(shape = shape, hapticsEnabled = hapticsEnabled, pressScale = 0.95f, onClick = onClick)
                 .background(bg, shape)
-                .padding(horizontal = 10.dp, vertical = 5.dp),
+                .padding(horizontal = 6.dp, vertical = 5.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(icon, label, tint = tint, modifier = Modifier.size(20.dp).scale(iconScale))
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
+            )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = label,
@@ -412,7 +429,8 @@ private fun MorphingNavItem(
                 fontSize = 9.5.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

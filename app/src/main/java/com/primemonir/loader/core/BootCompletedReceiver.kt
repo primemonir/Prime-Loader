@@ -39,7 +39,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     override suspend fun evaluateSelectedProfile(env: RootEnvironment, settings: UserSettings): Pair<DriverProfile, ProfileCompatibility> {
                         val profiles = engine.buildAvailableProfiles(settings)
                         val selected = profiles.firstOrNull { it.id == settings.lastActiveProfileId } ?: profiles.first()
-                        val compat = engine.evaluateCompatibility(env, selected, settings.verifiedProfileKey)
+                        val cachedKey = VerifiedProfileCache.getForProfile(settings.verifiedProfileKeysCache, selected.id, settings.verifiedProfileKey)
+                        val compat = engine.evaluateCompatibility(env, selected, cachedKey)
                         return selected to compat
                     }
 
